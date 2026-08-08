@@ -1,12 +1,13 @@
 mod app;
-mod window;
 mod renderer;
+mod terminal;
 mod text;
+mod window;
 
 use app::App;
 use winit::event_loop::EventLoop;
 
-fn main(){
+fn main() {
     let event_loop = EventLoop::new().unwrap();
     let mut app = App::default();
 
