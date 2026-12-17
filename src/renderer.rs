@@ -158,7 +158,7 @@ impl<'a> Canvas<'a> {
             if style.hidden {
                 continue;
             }
-            if cell.text != " " {
+            if cell.text != " " && !self.cell_graphic(&cell.text, x, y, w, t.height, fg) {
                 for &(dx, dy, alpha) in text.mask(cell) {
                     if dx < w && dy < t.height && x + dx < self.width && y + dy < self.height {
                         let p = &mut self.pixels[(y + dy) * self.width + x + dx];
@@ -180,6 +180,61 @@ impl<'a> Canvas<'a> {
                 self.rect(x, y, w, 1, fg);
             }
         }
+    }
+
+    // Fonts often leave side bearings or line spacing around these glyphs.
+    // Draw to the actual cell edges so adjacent rows join even at odd sizes.
+    fn cell_graphic(
+        &mut self,
+        text: &str,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+        fg: u32,
+    ) -> bool {
+        let mut chars = text.chars();
+        let (Some(ch), None) = (chars.next(), chars.next()) else {
+            return false;
+        };
+        match ch {
+            '▀' => self.rect(x, y, w, h / 2, fg),
+            '▁'..='█' => {
+                let eighths = ch as usize - '▁' as usize + 1;
+                let top = h * (8 - eighths) / 8;
+                self.rect(x, y + top, w, h - top, fg);
+            }
+            '▉'..='▏' => {
+                let eighths = '▏' as usize - ch as usize + 1;
+                self.rect(x, y, (w * eighths / 8).max(1), h, fg);
+            }
+            '▐' => self.rect(x + w / 2, y, w - w / 2, h, fg),
+            '─' | '━' | '│' | '┃' | '╵' | '╷' | '╹' | '╻' => {
+                let heavy = matches!(ch, '━' | '┃' | '╹' | '╻');
+                let stroke = if heavy {
+                    (w / 3).max(2)
+                } else {
+                    (w / 8).max(1)
+                };
+                if matches!(ch, '─' | '━') {
+                    self.rect(x, y + (h - stroke) / 2, w, stroke, fg);
+                } else {
+                    let start = if matches!(ch, '╷' | '╻') {
+                        h / 2
+                    } else {
+                        0
+                    };
+                    let end = if matches!(ch, '╵' | '╹') {
+                        h / 2
+                    } else {
+                        h
+                    };
+                    self.rect(x + (w - stroke) / 2, y + start, stroke, end - start, fg);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn cursor(&mut self, t: Theme, terminal: &Terminal, blink: bool) {
@@ -214,6 +269,26 @@ fn blend(fg: u32, bg: u32, alpha: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_and_border_cells_join_across_odd_height_rows() {
+        let mut pixels = [0; 9 * 42];
+        let mut canvas = Canvas {
+            pixels: &mut pixels,
+            width: 9,
+            height: 42,
+        };
+        canvas.cell_graphic("▀", 0, 0, 9, 21, 1);
+        canvas.cell_graphic("▄", 0, 0, 9, 21, 2);
+        canvas.cell_graphic("█", 0, 21, 9, 21, 3);
+        assert_eq!(&canvas.pixels[..90], &[1; 90]);
+        assert_eq!(&canvas.pixels[90..189], &[2; 99]);
+        assert_eq!(&canvas.pixels[189..], &[3; 189]);
+        canvas.cell_graphic("┃", 0, 0, 9, 21, 4);
+        canvas.cell_graphic("╹", 0, 21, 9, 21, 4);
+        assert!((0..31).all(|row| canvas.pixels[row * 9 + 4] == 4));
+        assert_eq!(canvas.pixels[31 * 9 + 4], 3);
+    }
 
     #[test]
     fn paints_styles_and_glyphs_without_a_window() {

@@ -22,6 +22,7 @@ use winit::{
 };
 
 const BLINK: Duration = Duration::from_millis(500);
+const SYNC_TIMEOUT: Duration = Duration::from_millis(150);
 
 pub struct App {
     proxy: EventLoopProxy<()>,
@@ -48,6 +49,7 @@ struct View {
     size: PhysicalSize<u32>,
     blink: bool,
     next_blink: Instant,
+    sync_deadline: Option<Instant>,
     session: Session,
     modifiers: ModifiersState,
     selection: Selection,
@@ -85,6 +87,7 @@ impl View {
             size,
             blink: true,
             next_blink: Instant::now() + BLINK,
+            sync_deadline: None,
             session,
             modifiers: ModifiersState::empty(),
             selection: Selection::default(),
@@ -236,6 +239,7 @@ impl ApplicationHandler for App {
                         .ranges(&view.terminal)
                         .filter_map(|(r, _)| Some((r, view.terminal.line(r)?.clone())))
                         .collect();
+                    let was_synchronized = view.terminal.synchronized();
                     let replies = view.terminal.write_output(&bytes);
                     if selected.iter().any(|(r, old)| {
                         view.terminal
@@ -247,7 +251,16 @@ impl ApplicationHandler for App {
                     if !replies.is_empty() {
                         view.session.send(Input::Bytes(replies));
                     }
-                    view.window.request_redraw();
+                    // Keep processing PTY replies during a synchronized frame.
+                    // A missing end marker must never leave the display frozen.
+                    if !view.terminal.synchronized() {
+                        view.sync_deadline = None;
+                    } else if !was_synchronized {
+                        view.sync_deadline = Some(Instant::now() + SYNC_TIMEOUT);
+                    }
+                    if view.sync_deadline.is_none() {
+                        view.window.request_redraw();
+                    }
                 }
                 Err(e) => {
                     self.error = Some(format!("PTY I/O failed: {e}").into());
@@ -280,7 +293,16 @@ impl ApplicationHandler for App {
             view.next_blink = now + BLINK;
             view.window.request_redraw();
         }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(view.next_blink));
+        let mut wake = view.next_blink;
+        if let Some(deadline) = view.sync_deadline {
+            if now >= deadline {
+                view.sync_deadline = None;
+                view.window.request_redraw();
+            } else {
+                wake = wake.min(deadline);
+            }
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -348,7 +370,7 @@ impl ApplicationHandler for App {
             } if event.state == ElementState::Pressed => {
                 view.key(&event);
             }
-            WindowEvent::RedrawRequested => {
+            WindowEvent::RedrawRequested if view.sync_deadline.is_none() => {
                 if let Err(e) = view.renderer.render(
                     &view.terminal,
                     view.size,

@@ -13,6 +13,7 @@ const HISTORY: usize = 2_000;
 pub struct Terminal {
     parser: Parser,
     partial: Vec<u8>,
+    ignoring_string: bool,
     screen: Screen,
     primary: Option<Screen>,
     wrap: bool,
@@ -21,6 +22,7 @@ pub struct Terminal {
     visible: bool,
     application_cursor: bool,
     bracketed_paste: bool,
+    synchronized: bool,
     cursor_style: CursorStyle,
     last: Option<char>,
 }
@@ -30,6 +32,7 @@ impl Terminal {
         Self {
             parser: Parser::new(),
             partial: Vec::new(),
+            ignoring_string: false,
             screen: Screen::new(columns.max(1), rows.max(1), HISTORY),
             primary: None,
             wrap: true,
@@ -38,6 +41,7 @@ impl Terminal {
             visible: true,
             application_cursor: false,
             bracketed_paste: false,
+            synchronized: false,
             cursor_style: CursorStyle::default(),
             last: None,
         }
@@ -77,6 +81,9 @@ impl Terminal {
     pub fn bracketed_paste(&self) -> bool {
         self.bracketed_paste
     }
+    pub fn synchronized(&self) -> bool {
+        self.synchronized
+    }
     pub fn alternate(&self) -> bool {
         self.primary.is_some()
     }
@@ -96,6 +103,16 @@ impl Terminal {
         // Keep the stream parser alive even when RIS resets the screen in this read.
         let mut parser = std::mem::take(&mut self.parser);
         parser.feed_each(bytes, |event| {
+            // nc-parser reports seven-bit APC/PM/SOS as bare escapes. Discard
+            // their contents (e.g. a graphics probe) through ST, CAN or SUB.
+            if self.ignoring_string {
+                match event {
+                    Event::Escape(seq) if seq.final_byte == b'\\' => self.ignoring_string = false,
+                    Event::Control(0x18 | 0x1a) => self.ignoring_string = false,
+                    _ => {}
+                }
+                return;
+            }
             if let Event::Print(text) = event {
                 self.print_bytes(text);
                 return;
@@ -107,7 +124,17 @@ impl Terminal {
             match event {
                 Event::Control(byte) => self.control(byte),
                 Event::Escape(seq) if seq.intermediates.is_empty() => self.escape(seq.final_byte),
-                Event::Csi(seq) => self.csi(seq.action(), &mut replies),
+                Event::Csi(seq) => {
+                    // The parser otherwise decodes e.g. modifyOtherKeys (>4;1m)
+                    // as SGR underline + bold, and keyboard flags (>u) as restore.
+                    match seq.parameter_bytes.first() {
+                        Some(b'>') if seq.final_byte == b'c' => {
+                            self.csi(seq.action(), &mut replies)
+                        }
+                        Some(b'<'..=b'>') => {}
+                        _ => self.csi(seq.action(), &mut replies),
+                    }
+                }
                 _ => {}
             }
         });
@@ -173,6 +200,7 @@ impl Terminal {
                 s.cursor.column = 0;
             }
             b'M' => s.index(true),
+            b'_' | b'^' | b'X' => self.ignoring_string = true,
             b'c' => *self = Self::new(s.columns, s.rows.len()),
             _ => {}
         }
@@ -199,6 +227,7 @@ impl Terminal {
             1048 if enabled => s.saved = s.cursor,
             1048 => s.cursor = s.saved,
             2004 => self.bracketed_paste = enabled,
+            2026 => self.synchronized = enabled,
             _ => {}
         }
     }
@@ -226,6 +255,21 @@ impl Terminal {
             Csi::CursorHorizontalAbsolute(v) => s.move_to(row, n(v) - 1),
             Csi::CursorPosition { row, col } => {
                 s.move_to((top + n(row) - 1).min(bottom - 1), n(col) - 1)
+            }
+            Csi::Unknown {
+                final_byte: b'p',
+                is_private: true,
+                params,
+                intermediates,
+            } if intermediates == b"$" && params.len() == 1 => {
+                let mode = params[0];
+                let enabled = match mode {
+                    2004 => self.bracketed_paste,
+                    2026 => self.synchronized,
+                    _ => return,
+                };
+                let status = if enabled { 1 } else { 2 };
+                replies.extend(format!("\x1b[?{mode};{status}$y").bytes());
             }
             Csi::Unknown {
                 final_byte: b'd',

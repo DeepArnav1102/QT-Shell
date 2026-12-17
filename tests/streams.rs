@@ -6,6 +6,39 @@ fn text(t: &Terminal) -> Vec<String> {
 }
 
 #[test]
+fn tui_probes_do_not_leak_text_style_or_move_the_cursor() {
+    let probe = b"\x1b_Gi=31337,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[>4;1m\x1b[>1u\x1b[<u";
+    for split in 0..=probe.len() {
+        let mut t = Terminal::new(8, 2);
+        t.write_output(b"shell");
+        t.write_output(&probe[..split]);
+        t.write_output(&probe[split..]);
+        assert_eq!(t.write_output(b"\x1b[6n\x1b[>c"), b"\x1b[1;6R\x1b[>0;1;0c");
+        t.write_output(b"\x1b[?1049h\x1b[>4;1m\x1b[38;2;255;255;255m ");
+        let style = t.line(0).unwrap().cells[0].style;
+        assert!(!style.bold);
+        assert_eq!(style.underline_style, nc_parser::UnderlineStyle::None);
+        t.write_output(b"\x1b[?1049l");
+        assert_eq!(text(&t), ["shell   ", "        "]);
+    }
+}
+
+#[test]
+fn synchronized_frames_still_answer_queries_across_reads() {
+    let mut t = Terminal::new(8, 2);
+    assert_eq!(t.write_output(b"\x1b[?2026$p"), b"\x1b[?2026;2$y");
+    t.write_output(b"\x1b[?2026hpart");
+    assert!(t.synchronized());
+    assert_eq!(
+        t.write_output(b"\x1b[?2026$p\x1b[6n"),
+        b"\x1b[?2026;1$y\x1b[1;5R"
+    );
+    t.write_output(b"ial\x1b[?2026l");
+    assert!(!t.synchronized());
+    assert_eq!(text(&t)[0], "partial ");
+}
+
+#[test]
 fn reset_preserves_the_next_incomplete_sequence() {
     let mut t = Terminal::new(6, 2);
     t.write_output(b"dirty\x1b[?25l\x1bc\x1b[38;2;42;");

@@ -81,6 +81,13 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   four bytes per pixel plus a full-frame copy, but works regardless of swapchain buffer age.
   Cursor blink never reshapes text or invalidates cells. Same-content rewrites can still dirty
   a row. Tests exercise row identity, grid rounding, colors and real headless glyph painting.
+- Draw common block characters and straight box strokes to cell edges to avoid gaps from
+  font bearings. Ignore private keyboard setup sequences rather than interpreting their
+  parameters as text styling. Discard APC graphics probes so they cannot overwrite the
+  shell prompt before alternate-screen entry.
+- DEC synchronized updates (mode 2026) defer presentation while the child is sending a
+  frame across multiple PTY reads. Keep answering queries and resume painting after
+  150 ms if the closing marker is missing.
 
 ## Shell, PTY and input
 
