@@ -1,5 +1,5 @@
 use crate::theme::Theme;
-use rust_terminal::terminal::Terminal;
+use qt_shell::terminal::Terminal;
 use std::ops::Range;
 use winit::dpi::PhysicalPosition;
 

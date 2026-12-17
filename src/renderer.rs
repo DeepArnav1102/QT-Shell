@@ -6,7 +6,7 @@ use crate::{
     workspace::{Rect, Workspace},
 };
 use nc_parser::{CursorStyle, UnderlineStyle};
-use rust_terminal::terminal::{Line, Terminal};
+use qt_shell::terminal::{Line, Terminal};
 use softbuffer::{Context, SoftBufferError, Surface};
 use std::{num::NonZeroU32, rc::Rc, sync::Arc};
 use winit::{dpi::PhysicalSize, window::Window};

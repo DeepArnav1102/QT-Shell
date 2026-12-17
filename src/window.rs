@@ -11,7 +11,7 @@ pub fn create_window(
 ) -> Result<Window, winit::error::OsError> {
     event_loop.create_window(
         WindowAttributes::default()
-            .with_title("Rust Terminal")
+            .with_title("QT-shell")
             .with_inner_size(theme.pixels(80, 24))
             .with_min_inner_size(MenuBar::minimum_size(theme)),
     )

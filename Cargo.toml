@@ -1,9 +1,15 @@
 [package]
-name = "rust-terminal"
+name = "qt-shell"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-description = "A native terminal emulator with tabs and split panes using nc-parser"
+authors = ["Arnav Deep"]
+description = "A fast, native terminal emulator for Linux with tabs, split panes and true color"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/DeepArnav1102/rust-terminal"
+keywords = ["terminal", "terminal-emulator", "pty", "linux"]
+categories = ["command-line-interface"]
 
 [dependencies]
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }

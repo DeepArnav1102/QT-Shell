@@ -1,4 +1,4 @@
-# Rust Terminal — implementation record
+# QT-shell — implementation record
 
 `PROJECT_PLAN.md` is the original assessment and scope. This file records the implementation,
 the reasons for it, alternatives and the limits that affect users or future changes.
@@ -85,6 +85,10 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   font bearings. Ignore private keyboard setup sequences rather than interpreting their
   parameters as text styling. Discard APC graphics probes so they cannot overwrite the
   shell prompt before alternate-screen entry.
+- Feed the launch banner straight into the first pane's terminal state before the event
+  loop can consume shell output, so it appears above the first prompt without entering the
+  PTY input stream. It uses SGR bold, italic and 24-bit orange, and is skipped for `-e`
+  launches and panes too narrow for the wordmark.
 - DEC synchronized updates (mode 2026) defer presentation while the child is sending a
   frame across multiple PTY reads. Keep answering queries and resume painting after
   150 ms if the closing marker is missing.
@@ -163,11 +167,12 @@ past the history limit evicts the oldest row.
   graph includes `cosmic-text`, `font-types` and `smol_str` requiring Rust 1.89;
   declare that floor and retain `Cargo.lock` for repeatable application builds.
 - A prefix-relative tarball contains the native executable, a freedesktop launcher using
-  the standard terminal icon, and user and design docs. This works with a per-user prefix
-  or distribution staging, needs no privileged installer and avoids maintaining distro-specific
-  dependency names. It does not bundle libc, fonts or a shell. The launcher resolves via
-  `PATH`. Run packaging on the target architecture; the filename uses the host architecture.
-  The script accepts a binary path to support staging independently of Cargo build profiles.
+  the standard terminal icon, the MIT license, and user and design docs. This works with a
+  per-user prefix or distribution staging, needs no privileged installer and avoids
+  maintaining distro-specific dependency names. It does not bundle libc, fonts or a shell.
+  The launcher resolves via `PATH`. Run packaging on the target architecture; the filename
+  uses the host architecture. The script accepts a binary path to support staging
+  independently of Cargo build profiles.
 
 ## Verification and maintenance
 
@@ -189,7 +194,8 @@ past the history limit evicts the oldest row.
 ### Local verification record
 
 On Linux x86-64 with Cargo 1.100.1, formatting, locked `cargo check`, Clippy with `-D warnings`
-and all 15 Rust tests passed. `desktop-file-validate` accepted the launcher. The Linux script
-was exercised with the debug binary, and the extracted executable passed `tests/pty_smoke.py`
-on the local desktop. The Rust 1.89 job and optimized Xvfb build are configured for CI;
-they were not run locally.
+and all 25 Rust tests passed. `desktop-file-validate` accepted the launcher. The Linux script
+was exercised with the debug binary and the archive contains the executable, desktop entry,
+license and docs. The packaged executable passed `tests/pty_smoke.py` on the local desktop,
+and an isolated Xwayland run verified directional focus, tabs, splits and PTY geometry. The
+Rust 1.89 job and optimized Xvfb build are configured for CI; they were not run locally.

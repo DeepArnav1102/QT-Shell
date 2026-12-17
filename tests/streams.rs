@@ -1,5 +1,5 @@
 use nc_parser::{Color, StandardColor};
-use rust_terminal::terminal::Terminal;
+use qt_shell::terminal::Terminal;
 
 fn text(t: &Terminal) -> Vec<String> {
     (0..t.size().1).map(|r| t.line(r).unwrap().text()).collect()

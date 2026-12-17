@@ -20,17 +20,17 @@ jobs:
       - run: cargo check --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: desktop-file-validate packaging/rust-terminal.desktop
+      - run: desktop-file-validate packaging/qt-shell.desktop
       - name: Package and exercise the release binary
         run: |
           cargo build --release --locked
           sh packaging/linux.sh
-          tar -xzf target/rust-terminal-linux-*.tar.gz -C "$RUNNER_TEMP"
-          xvfb-run -a timeout 30 "$RUNNER_TEMP/bin/rust-terminal" -e python3 tests/pty_smoke.py
+          tar -xzf target/qt-shell-linux-*.tar.gz -C "$RUNNER_TEMP"
+          xvfb-run -a timeout 30 "$RUNNER_TEMP/bin/qt-shell" -e python3 tests/pty_smoke.py
       - uses: actions/upload-artifact@v4
         with:
-          name: rust-terminal-linux
-          path: target/rust-terminal-linux-*.tar.gz
+          name: qt-shell-linux
+          path: target/qt-shell-linux-*.tar.gz
 
   minimum-rust:
     runs-on: ubuntu-24.04

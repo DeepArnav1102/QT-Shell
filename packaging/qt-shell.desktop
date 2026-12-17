@@ -1,8 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Rust Terminal
+Name=QT-shell
+GenericName=Terminal Emulator
 Comment=Open an interactive shell
-Exec=rust-terminal
+Exec=qt-shell
 Icon=utilities-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;terminal;
+StartupNotify=true

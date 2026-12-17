@@ -1,5 +1,5 @@
 use crate::{
-    input,
+    branding, input,
     renderer::{
         Renderer,
         menu::{Action, MenuBar, tab_at},
@@ -60,13 +60,18 @@ impl View {
         event_loop: &ActiveEventLoop,
         proxy: EventLoopProxy<Id>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let command = session::command()?;
+        let (command, welcome) = session::command()?;
         let theme = Theme::load();
         let window = Arc::new(create_window(event_loop, theme)?);
         window.set_ime_allowed(true);
         let renderer = Renderer::new(window.clone(), theme)?;
         let size = window.inner_size();
-        let workspace = Workspace::new(proxy, command, size, theme)?;
+        let mut workspace = Workspace::new(proxy, command, size, theme)?;
+        if welcome {
+            let pane = workspace.focused();
+            let banner = branding::banner(pane.terminal.size().0);
+            pane.terminal.write_output(&banner);
+        }
         window.request_redraw();
         Ok(Self {
             window,

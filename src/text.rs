@@ -2,7 +2,7 @@ use crate::theme::Theme;
 use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap,
 };
-use rust_terminal::terminal::Cell;
+use qt_shell::terminal::Cell;
 use smol_str::SmolStr;
 use std::collections::HashMap;
 

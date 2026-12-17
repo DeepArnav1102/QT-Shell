@@ -1,4 +1,5 @@
 mod app;
+mod branding;
 mod input;
 mod renderer;
 mod selection;

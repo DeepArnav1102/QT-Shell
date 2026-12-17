@@ -4,7 +4,7 @@ use crate::{
     theme::{BAR_HEIGHT, Theme},
 };
 use portable_pty::CommandBuilder;
-use rust_terminal::terminal::Terminal;
+use qt_shell::terminal::Terminal;
 use std::{
     cmp::Reverse,
     collections::BTreeMap,

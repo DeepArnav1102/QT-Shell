@@ -16,20 +16,19 @@ pub struct Session {
     pub output: Receiver<io::Result<Vec<u8>>>,
 }
 
-pub fn command() -> Result<CommandBuilder, Box<dyn std::error::Error>> {
+/// Returns the command for the first pane and whether to print the launch banner.
+pub fn command() -> Result<(CommandBuilder, bool), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let mut cmd = if let Some(flag) = args.next() {
-        if flag != "-e" {
-            return Err("usage: rust-terminal [-e program [arguments...]]".into());
-        }
-        let mut cmd = CommandBuilder::new(args.next().ok_or("expected program after -e")?);
-        cmd.args(args);
-        cmd
-    } else {
-        return shell();
+    let Some(flag) = args.next() else {
+        return Ok((shell()?, true));
     };
+    if flag != "-e" {
+        return Err("usage: qt-shell [-e program [arguments...]]".into());
+    }
+    let mut cmd = CommandBuilder::new(args.next().ok_or("expected program after -e")?);
+    cmd.args(args);
     cmd.cwd(std::env::current_dir()?);
-    Ok(cmd)
+    Ok((cmd, false))
 }
 
 pub fn shell() -> Result<CommandBuilder, Box<dyn std::error::Error>> {

@@ -1,4 +1,4 @@
-# Rust Terminal Project Plan
+# QT-shell Project Plan
 
 > Historical assessment of the prototype. For the implemented terminal, see
 > [README.md](README.md) and the [decision record](DECISIONS.md).
