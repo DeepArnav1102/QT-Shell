@@ -166,3 +166,11 @@ past the history limit evicts the oldest row.
   wide glyph alignment, wheel navigation during output, resize while running `stty size`,
   a full-screen editor and its return to the prompt. Compositor-specific IME, clipboard
   ownership, display scaling and font coverage still require desktop testing.
+
+### Local verification record
+
+On Linux x86-64 with Cargo 1.100.1, formatting, locked `cargo check`, Clippy with `-D warnings`
+and all 15 Rust tests passed. `desktop-file-validate` accepted the launcher. The Linux script
+was exercised with the debug binary, and the extracted executable passed `tests/pty_smoke.py`
+on the local desktop. The Rust 1.89 job and optimized Xvfb build are configured for CI;
+they were not run locally.

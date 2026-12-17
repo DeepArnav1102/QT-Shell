@@ -1,5 +1,8 @@
 # Rust Terminal Project Plan
 
+> Historical assessment of the prototype. For the implemented terminal, see
+> [README.md](README.md) and the [decision record](DECISIONS.md).
+
 ## Current standing
 
 **Assessment: early functional prototype / rendering proof of concept.**
@@ -112,4 +115,3 @@ This creates the correct boundary for PTY integration: PTY bytes go into the par
 ## Verification notes
 
 `cargo metadata --no-deps` and `git diff --check` pass for the current repository. Formatting also passes. Full build/test verification should be rerun in an environment where the Cargo build-directory lock is available; the initial concurrent Cargo commands were blocked waiting on that lock.
-
