@@ -1,6 +1,5 @@
 mod app;
 mod renderer;
-mod terminal;
 mod text;
 mod window;
 

@@ -1,180 +1,88 @@
+use crate::{renderer::Renderer, window::create_window};
+use rust_terminal::terminal::Terminal;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-
 use winit::{
     application::ApplicationHandler,
     event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow},
+    keyboard::{Key, NamedKey},
     window::{Window, WindowId},
 };
 
-use crate::{
-    renderer::Renderer,
-    terminal::{Cursor, Screen},
-    window::create_window,
-};
+const BLINK: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
-pub struct App {
-    window: Option<Arc<Window>>,
-    renderer: Option<Renderer>,
-    screen: Option<Screen>,
-    cursor: Option<Cursor>,
-    next_cursor_blink: Option<Instant>,
+pub struct App(Option<View>);
+
+struct View {
+    window: Arc<Window>,
+    renderer: Renderer,
+    terminal: Terminal,
+    dirty: bool,
+    blink: bool,
+    next_blink: Instant,
 }
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.0.is_some() {
+            return;
+        }
         let window = Arc::new(create_window(event_loop));
         let mut renderer = Renderer::new(window.clone());
         let size = window.inner_size();
         renderer.resize(size.width, size.height);
-
-        let screen = Screen::new(80, 24);
-        self.window = Some(window);
-        self.renderer = Some(renderer);
-        self.screen = Some(screen);
-        self.cursor = Some(Cursor::new());
-        self.next_cursor_blink = Some(Instant::now() + Duration::from_millis(500));
-
-        if let Some(window) = &self.window {
-            window.request_redraw();
-        }
+        window.request_redraw();
+        self.0 = Some(View {
+            window,
+            renderer,
+            terminal: Terminal::new(80, 24),
+            dirty: true,
+            blink: true,
+            next_blink: Instant::now() + BLINK,
+        });
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
-
-        let Some(next_blink) = self.next_cursor_blink else {
-            return;
-        };
-
+        let Some(view) = &mut self.0 else { return };
         let now = Instant::now();
-        if now >= next_blink {
-            if let Some(cursor) = &mut self.cursor {
-                cursor.visible = !cursor.visible;
-            }
-
-            self.next_cursor_blink = Some(now + CURSOR_BLINK_INTERVAL);
-
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+        if now >= view.next_blink {
+            view.blink = !view.blink;
+            view.next_blink = now + BLINK;
+            view.window.request_redraw();
         }
-
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            self.next_cursor_blink.unwrap_or(next_blink),
-        ));
+        event_loop.set_control_flow(ControlFlow::WaitUntil(view.next_blink));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let Some(view) = &mut self.0 else { return };
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(size.width, size.height);
-                }
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
+                view.renderer.resize(size.width, size.height);
+                view.window.request_redraw();
             }
-
-            WindowEvent::KeyboardInput { event, .. } => {
-                if event.state != ElementState::Pressed {
-                    return;
-                }
-
-                if event.logical_key
-                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Backspace)
-                {
-                    if let (Some(screen), Some(cursor)) = (&mut self.screen, &mut self.cursor) {
-                        if cursor.column > 0 {
-                            cursor.column -= 1;
-                            screen.set(cursor.row, cursor.column, ' ');
-                        }
-
-                        cursor.visible = true;
-                        self.next_cursor_blink = Some(Instant::now() + Duration::from_millis(500));
-
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
-                    }
-                } else if event.logical_key
-                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter)
-                {
-                    if let (Some(screen), Some(cursor)) = (&self.screen, &mut self.cursor) {
-                        if cursor.row < screen.height().saturating_sub(1) {
-                            cursor.row += 1;
-                            cursor.column = 0;
-                        }
-                        cursor.visible = true;
-                        self.next_cursor_blink = Some(Instant::now() + Duration::from_millis(500));
-
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
-                    }
-                } else if event.logical_key
-                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::ArrowLeft)
-                {
-                    if let Some(cursor) = &mut self.cursor {
-                        if cursor.column > 0 {
-                            cursor.column -= 1;
-                            cursor.visible = true;
-                            self.next_cursor_blink =
-                                Some(Instant::now() + Duration::from_millis(500));
-
-                            if let Some(window) = &self.window {
-                                window.request_redraw();
-                            }
-                        }
-                    }
-                } else if event.logical_key
-                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::ArrowRight)
-                {
-                    if let (Some(screen), Some(cursor)) = (&self.screen, &mut self.cursor) {
-                        if cursor.column < screen.width().saturating_sub(1) {
-                            cursor.column += 1;
-                            cursor.visible = true;
-                            self.next_cursor_blink =
-                                Some(Instant::now() + Duration::from_millis(500));
-
-                            if let Some(window) = &self.window {
-                                window.request_redraw();
-                            }
-                        }
-                    }
-                } else if let Some(text) = event.text {
-                    if let Some(character) = text.chars().next() {
-                        if let (Some(screen), Some(cursor)) = (&mut self.screen, &mut self.cursor) {
-                            if cursor.row < screen.height() && cursor.column < screen.width() {
-                                screen.set(cursor.row, cursor.column, character);
-                                if cursor.column < screen.width().saturating_sub(1) {
-                                    cursor.column += 1;
-                                }
-                            }
-                            cursor.visible = true;
-                            self.next_cursor_blink =
-                                Some(Instant::now() + Duration::from_millis(500));
-
-                            if let Some(window) = &self.window {
-                                window.request_redraw();
-                            }
-                        }
-                    }
-                }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let bytes: &[u8] = match event.logical_key {
+                    Key::Named(NamedKey::Backspace) => b"\x08 \x08",
+                    Key::Named(NamedKey::Enter) => b"\r\n",
+                    Key::Named(NamedKey::ArrowLeft) => b"\x1b[D",
+                    Key::Named(NamedKey::ArrowRight) => b"\x1b[C",
+                    _ => event.text.as_deref().unwrap_or_default().as_bytes(),
+                };
+                view.terminal.write_output(bytes);
+                view.dirty = true;
+                view.blink = true;
+                view.next_blink = Instant::now() + BLINK;
+                view.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
-                if let (Some(renderer), Some(screen), Some(cursor)) =
-                    (&mut self.renderer, &mut self.screen, &self.cursor)
-                {
-                    renderer.render(screen, cursor);
-                }
+                view.renderer.render(&view.terminal, view.dirty, view.blink);
+                view.dirty = false;
             }
-
             _ => {}
         }
     }
