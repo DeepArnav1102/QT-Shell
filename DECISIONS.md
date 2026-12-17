@@ -149,3 +149,20 @@ past the history limit evicts the oldest row.
   dependency names. It does not bundle libc, fonts or a shell. The launcher resolves via
   `PATH`. Run packaging on the target architecture; the filename uses the host architecture.
   The script accepts a binary path to support staging independently of Cargo build profiles.
+
+## Verification and maintenance
+
+- CI checks formatting, compilation, Clippy with warnings denied, and tests on stable Linux.
+  A separate job checks the declared minimum compiler so newer language or dependency
+  requirements are visible. The stable job validates the desktop file, builds a release
+  archive, extracts it and exercises that binary under Xvfb before publishing the archive
+  as a workflow artifact. No tag, release or push is implicit.
+- Keep deterministic headless tests as the local default. The optional Python smoke child
+  sets a **raw** PTY, sends cursor-position queries across primary/alternate switches, and
+  fails on wrong bytes, EOF or timeout. This tests both directions of the actual winit
+  event loop; canonical input would wait for a newline and mask the answer. Python is
+  test-only. A reply verifies state and transport, not visual fidelity.
+- For manual checks, inspect an interactive prompt, Ctrl+C, arrow history, a multi-line paste,
+  wide glyph alignment, wheel navigation during output, resize while running `stty size`,
+  a full-screen editor and its return to the prompt. Compositor-specific IME, clipboard
+  ownership, display scaling and font coverage still require desktop testing.

@@ -19,7 +19,7 @@ cargo run --locked -- -e /bin/bash --noprofile --norc
 
 The default is your login shell in the launching directory. The window closes when
 the child exits. Run again to restart. Start from another terminal to see diagnostics.
-For a faster optimized build use `cargo build --release --locked` followed by
+For an optimized build use `cargo build --release --locked` followed by
 `target/release/rust-terminal`.
 
 ## Controls
@@ -87,5 +87,7 @@ cargo test --locked
 ```
 
 Tests use a real system font and, on Unix, `/bin/sh` and `stty`. They do not require a display.
+With a desktop and Python 3, `cargo run --locked -- -e python3 tests/pty_smoke.py` opens
+a window, checks terminal replies through the PTY and exits. CI runs it under Xvfb.
 For a quick interactive check, run `stty size` before and after resizing, `seq 3000` to
 exercise scrollback, `printf '\033[1;31mred\033[0m normal\n'` for attributes, then `exit`.
