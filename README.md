@@ -43,6 +43,17 @@ compositor without data-control may need XWayland for clipboard access.
 
 ## Appearance
 
+Use the top bar to change the current session:
+
+- **Theme** sets the default text and background colors. Choose Default (your launch
+  settings), Midnight, Forest or Paper.
+- **Color scheme** changes the 16 ANSI colors, including existing output. Choose
+  Classic, Nord, Dracula or Daylight. Try Daylight with Paper for better contrast.
+  Explicit RGB colors and indexed colors 16–255 keep their values.
+- Click **−** or **+** to zoom, or click the font size to reset it to the launch value.
+
+Press Escape or click outside a menu to dismiss it.
+
 Settings are read at launch. `RT_FONT_SIZE` is in physical pixels (default 15, range 8–48),
 `RT_PADDING` is the border on each side (default 6, range 0–64), and `RT_FOREGROUND` and
 `RT_BACKGROUND` take six hex digits (defaults `e7eaf0` and `12151b`).

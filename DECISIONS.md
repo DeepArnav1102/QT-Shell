@@ -55,16 +55,20 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
 
 - Keep winit, softbuffer and cosmic-text. They already handle native events, CPU presentation
   and system font discovery. No GPU requirement. Request an initial 80×24 interior; derive
-  live dimensions by subtracting both padding edges, then dividing by the cell pitch.
+  live dimensions by subtracting the 36 px menu bar and both padding edges, then dividing
+  by the cell pitch. The menu is drawn over the final frame; it never enters PTY output,
+  selection or scrollback. Menu labels use a separate, fixed-size text buffer.
   Use physical pixels throughout. Round down to whole cells and clamp at one and the PTY
   `u16` ceiling. Skip zero-sized resize and presentation while minimized. A failed frame
   logs the error and retries on a later redraw; window/surface creation errors reach `main`.
 - `Theme` centralizes the original 15 px, 9×22 default, padding, default colors and palette.
-  Environment overrides avoid a config parser or a new file format. Font size is bounded
+  The launch environment supplies defaults; menu changes are per session. Switching colors
+  invalidates cached rows so existing output is recolored. Zoom also resets glyph masks,
+  recomputes the grid and sends the new dimensions to the PTY. Font size is bounded
   to 8–48 px and padding to 0–64. Choose the system monospace face with fallback. Fixed
   3:5 width and 3:2 height relative to font size keep geometry deterministic; they can clip
-  unusually large bearings. No automatic DPI scaling or live reload. The first 16 colors
-  are tuned for dark backgrounds; the rest follow the xterm cube and grey ramp.
+  unusually large bearings. No automatic DPI scaling. The scheme controls the first 16
+  colors; the rest follow the xterm cube and grey ramp.
 - Shape each occupied cell independently with advanced shaping. This keeps marks with their
   base and prevents ligatures or fallback widths displacing later columns. Cache alpha masks
   by text, bold and italic, tint at paint time, and reset at 1,024 entries instead of maintaining

@@ -1,9 +1,9 @@
 use crate::{
     input,
-    renderer::Renderer,
+    renderer::{Renderer, menu::MenuBar},
     selection::Selection,
     session::{self, Input, Session, pty_size},
-    theme::Theme,
+    theme::{BAR_HEIGHT, Theme},
     window::create_window,
 };
 use rust_terminal::terminal::Terminal;
@@ -44,6 +44,7 @@ struct View {
     renderer: Renderer,
     terminal: Terminal,
     theme: Theme,
+    menu: MenuBar,
     size: PhysicalSize<u32>,
     blink: bool,
     next_blink: Instant,
@@ -79,6 +80,7 @@ impl View {
             window,
             renderer,
             terminal: Terminal::new(columns, rows),
+            menu: MenuBar::new(theme),
             theme,
             size,
             blink: true,
@@ -151,23 +153,36 @@ impl View {
         self.window.request_redraw();
     }
 
-    fn zoom(&mut self, step: isize) {
-        let theme = self
-            .theme
-            .with_font(self.theme.font.saturating_add_signed(step));
-        if theme.font != self.theme.font {
+    fn apply_theme(&mut self, theme: Theme) {
+        let font_changed = theme.font != self.theme.font;
+        if theme != self.theme {
             self.theme = theme;
             self.renderer.set_theme(theme);
+        }
+        if font_changed {
+            self.window
+                .set_min_inner_size(Some(MenuBar::minimum_size(theme)));
             self.update_grid(true);
+        } else {
+            self.window.request_redraw();
         }
     }
 
     fn key(&mut self, event: &KeyEvent) {
         let key = &event.logical_key;
+        if self.menu.close() {
+            self.window.request_redraw();
+            if *key == Key::Named(NamedKey::Escape) {
+                return;
+            }
+        }
         if self.modifiers == ModifiersState::SHIFT
             && let Some(step) = input::zoom_step(key, &event.key_without_modifiers())
         {
-            return self.zoom(step);
+            return self.apply_theme(
+                self.theme
+                    .with_font(self.theme.font.saturating_add_signed(step)),
+            );
         }
         if self.modifiers == (ModifiersState::CONTROL | ModifiersState::SHIFT)
             && let Key::Character(c) = key
@@ -274,17 +289,27 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 view.size = size;
+                view.menu.motion(view.pointer, size.width);
                 view.update_grid(false);
             }
             WindowEvent::ModifiersChanged(mods) => view.modifiers = mods.state(),
             WindowEvent::Focused(false) => {
                 view.modifiers = ModifiersState::empty();
                 view.selection.mouse(false);
+                if view.menu.close() {
+                    view.window.request_redraw();
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 view.pointer = position;
                 view.selection.motion(position, view.theme, &view.terminal);
-                if view.selection.dragging {
+                if view.menu.motion(position, view.size.width) || view.selection.dragging {
+                    view.window.request_redraw();
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                view.pointer = PhysicalPosition::new(-1.0, -1.0);
+                if view.menu.motion(view.pointer, view.size.width) {
                     view.window.request_redraw();
                 }
             }
@@ -293,10 +318,21 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             } => {
+                let mut theme = view.theme;
+                if state == ElementState::Pressed
+                    && view.menu.press(view.pointer, view.size.width, &mut theme)
+                {
+                    view.apply_theme(theme);
+                    return;
+                }
                 view.selection.mouse(state == ElementState::Pressed);
                 view.window.request_redraw();
             }
-            WindowEvent::MouseWheel { delta, .. } if !view.terminal.alternate() => {
+            WindowEvent::MouseWheel { delta, .. }
+                if !view.terminal.alternate()
+                    && !view.menu.is_open()
+                    && view.pointer.y >= BAR_HEIGHT as f64 =>
+            {
                 view.wheel += match delta {
                     MouseScrollDelta::LineDelta(_, y) => f64::from(y) * 3.0,
                     MouseScrollDelta::PixelDelta(pos) => pos.y / view.theme.height as f64,
@@ -316,10 +352,13 @@ impl ApplicationHandler for App {
                 view.key(&event);
             }
             WindowEvent::RedrawRequested => {
-                if let Err(e) =
-                    view.renderer
-                        .render(&view.terminal, view.size, view.blink, &view.selection)
-                {
+                if let Err(e) = view.renderer.render(
+                    &view.terminal,
+                    view.size,
+                    view.blink,
+                    &view.selection,
+                    &view.menu,
+                ) {
                     eprintln!("Could not present terminal frame: {e}");
                 }
             }

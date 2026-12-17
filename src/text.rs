@@ -14,6 +14,8 @@ pub struct TextRenderer {
     swash: SwashCache,
     buffer: Buffer,
     masks: HashMap<GlyphKey, Vec<MaskPixel>>,
+    ui: Buffer,
+    labels: HashMap<SmolStr, Vec<MaskPixel>>,
 }
 
 impl TextRenderer {
@@ -25,12 +27,31 @@ impl TextRenderer {
         );
         buffer.set_wrap(Wrap::None);
         buffer.set_monospace_width(Some(theme.width as f32));
+        let mut ui = Buffer::new(&mut fonts, Metrics::new(13.0, 20.0));
+        ui.set_wrap(Wrap::None);
         Self {
             fonts,
             swash: SwashCache::new(),
             buffer,
             masks: HashMap::new(),
+            ui,
+            labels: HashMap::new(),
         }
+    }
+
+    // Only the menu's fixed labels and bounded font sizes use this cache.
+    pub fn label(&mut self, text: &str) -> &[MaskPixel] {
+        self.labels.entry(text.into()).or_insert_with(|| {
+            rasterize(
+                &mut self.ui,
+                &mut self.fonts,
+                &mut self.swash,
+                text,
+                &Attrs::new()
+                    .family(Family::SansSerif)
+                    .weight(Weight::MEDIUM),
+            )
+        })
     }
 
     pub fn set_font(&mut self, theme: Theme) {
@@ -58,23 +79,35 @@ impl TextRenderer {
                     } else {
                         Style::Normal
                     });
-                let mut buffer = self.buffer.borrow_with(&mut self.fonts);
-                buffer.set_text(text, &attrs, Shaping::Advanced, None);
-                let mut mask = Vec::new();
-                buffer.draw(
+                rasterize(
+                    &mut self.buffer,
+                    &mut self.fonts,
                     &mut self.swash,
-                    Color::rgb(255, 255, 255),
-                    |x, y, w, h, c| {
-                        for py in y..y + h as i32 {
-                            for px in x..x + w as i32 {
-                                if px >= 0 && py >= 0 {
-                                    mask.push((px as usize, py as usize, c.a()));
-                                }
-                            }
-                        }
-                    },
-                );
-                mask
+                    text,
+                    &attrs,
+                )
             })
     }
+}
+
+fn rasterize(
+    buffer: &mut Buffer,
+    fonts: &mut FontSystem,
+    swash: &mut SwashCache,
+    text: &str,
+    attrs: &Attrs<'_>,
+) -> Vec<MaskPixel> {
+    let mut buffer = buffer.borrow_with(fonts);
+    buffer.set_text(text, attrs, Shaping::Advanced, None);
+    let mut mask = Vec::new();
+    buffer.draw(swash, Color::rgb(255, 255, 255), |x, y, w, h, c| {
+        for py in y..y + h as i32 {
+            for px in x..x + w as i32 {
+                if px >= 0 && py >= 0 {
+                    mask.push((px as usize, py as usize, c.a()));
+                }
+            }
+        }
+    });
+    mask
 }

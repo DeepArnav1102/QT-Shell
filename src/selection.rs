@@ -1,4 +1,4 @@
-use crate::theme::Theme;
+use crate::theme::{BAR_HEIGHT, Theme};
 use rust_terminal::terminal::Terminal;
 use std::ops::Range;
 use winit::dpi::PhysicalPosition;
@@ -29,7 +29,7 @@ impl Selection {
 
     pub fn motion(&mut self, pos: PhysicalPosition<f64>, theme: Theme, terminal: &Terminal) {
         let (columns, rows) = terminal.size();
-        let row = (pos.y as usize).saturating_sub(theme.padding) / theme.height;
+        let row = (pos.y as usize).saturating_sub(BAR_HEIGHT + theme.padding) / theme.height;
         let col = (pos.x as usize).saturating_sub(theme.padding) / theme.width;
         let point = (row.min(rows - 1), col.min(columns - 1));
         self.pointer = point;
@@ -85,6 +85,18 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn maps_pointer_below_menu_to_the_correct_terminal_row() {
+        let mut terminal = Terminal::new(4, 3);
+        terminal.write_output(b"ab\r\ncd\r\nef");
+        let theme = Theme::new(15);
+        let mut selection = Selection::default();
+        let y = BAR_HEIGHT + theme.padding + theme.height;
+        selection.motion(PhysicalPosition::new(6.0, y as f64), theme, &terminal);
+        selection.mouse(true);
+        assert_eq!(selection.text(&terminal), "c");
+    }
+
     #[test]
     fn reverse_drag_includes_wide_glyph_and_only_hard_breaks() {
         let mut terminal = Terminal::new(4, 3);

@@ -1,7 +1,9 @@
+pub mod menu;
+
 use crate::{
     selection::Selection,
     text::TextRenderer,
-    theme::{Theme, resolve},
+    theme::{BAR_HEIGHT, Theme},
 };
 use nc_parser::{CursorStyle, UnderlineStyle};
 use rust_terminal::terminal::{Line, Terminal};
@@ -46,6 +48,7 @@ impl Renderer {
         size: PhysicalSize<u32>,
         blink: bool,
         selection: &Selection,
+        menu: &menu::MenuBar,
     ) -> Result<(), SoftBufferError> {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
@@ -57,11 +60,7 @@ impl Renderer {
             self.image = vec![self.theme.bg; width * height];
             self.last.clear();
         }
-        let mut canvas = Canvas {
-            pixels: &mut self.image,
-            width,
-            height,
-        };
+        let mut canvas = Canvas::terminal(&mut self.image, width, height);
         for row in 0..terminal.size().1 {
             let Some(line) = terminal.line(row) else {
                 continue;
@@ -82,11 +81,7 @@ impl Renderer {
         }
         let mut frame = self.surface.buffer_mut()?;
         frame.copy_from_slice(&self.image);
-        let mut canvas = Canvas {
-            pixels: &mut frame,
-            width,
-            height,
-        };
+        let mut canvas = Canvas::terminal(&mut frame, width, height);
         let t = self.theme;
         for (row, range) in selection.ranges(terminal) {
             canvas.invert(
@@ -97,6 +92,12 @@ impl Renderer {
             );
         }
         canvas.cursor(t, terminal, blink);
+        let mut window = Canvas {
+            pixels: &mut frame,
+            width,
+            height,
+        };
+        menu.draw(&mut window, &mut self.text, t);
         frame.present()
     }
 }
@@ -107,7 +108,16 @@ struct Canvas<'a> {
     height: usize,
 }
 
-impl Canvas<'_> {
+impl<'a> Canvas<'a> {
+    fn terminal(pixels: &'a mut [u32], width: usize, height: usize) -> Self {
+        let top = BAR_HEIGHT.min(height);
+        Self {
+            pixels: &mut pixels[top * width..],
+            width,
+            height: height - top,
+        }
+    }
+
     fn invert(&mut self, x: usize, y: usize, w: usize, h: usize) {
         for row in y..(y + h).min(self.height) {
             for col in x..(x + w).min(self.width) {
@@ -135,8 +145,8 @@ impl Canvas<'_> {
             let x = t.padding + col * t.width;
             let w = t.width * cell.width;
             let style = cell.style;
-            let mut fg = resolve(style.foreground, t.fg);
-            let mut bg = resolve(style.background, t.bg);
+            let mut fg = t.scheme.resolve(style.foreground, t.fg);
+            let mut bg = t.scheme.resolve(style.background, t.bg);
             if style.inverse {
                 std::mem::swap(&mut fg, &mut bg);
             }
@@ -156,7 +166,7 @@ impl Canvas<'_> {
                 }
             }
             if style.underline_style != UnderlineStyle::None {
-                let color = resolve(style.underline_color, fg);
+                let color = t.scheme.resolve(style.underline_color, fg);
                 self.rect(x, y + t.height - 3, w, 1, color);
                 if style.double_underline {
                     self.rect(x, y + t.height - 1, w, 1, color);
