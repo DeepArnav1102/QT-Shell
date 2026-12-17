@@ -33,6 +33,14 @@ impl TextRenderer {
         }
     }
 
+    pub fn set_font(&mut self, theme: Theme) {
+        self.buffer
+            .set_metrics(Metrics::new(theme.font as f32, theme.height as f32));
+        self.buffer.set_monospace_width(Some(theme.width as f32));
+        self.masks.clear();
+        self.swash = SwashCache::new();
+    }
+
     pub fn mask(&mut self, cell: &Cell) -> &[MaskPixel] {
         if self.masks.len() >= 1024 {
             self.masks.clear();

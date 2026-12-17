@@ -14,7 +14,7 @@ pub struct Theme {
 
 impl Theme {
     pub fn load() -> Self {
-        let mut theme = Self::new(number("RT_FONT_SIZE", 15).clamp(8, 48));
+        let mut theme = Self::new(number("RT_FONT_SIZE", 15));
         theme.padding = number("RT_PADDING", 6).min(64);
         theme.fg = color("RT_FOREGROUND").unwrap_or(theme.fg);
         theme.bg = color("RT_BACKGROUND").unwrap_or(theme.bg);
@@ -22,6 +22,7 @@ impl Theme {
     }
 
     pub fn new(font: usize) -> Self {
+        let font = font.clamp(8, 48);
         Self {
             font,
             width: (font * 3).div_ceil(5),
@@ -30,6 +31,14 @@ impl Theme {
             fg: 0xe7eaf0,
             bg: 0x12151b,
         }
+    }
+
+    pub fn with_font(mut self, font: usize) -> Self {
+        let metrics = Self::new(font);
+        self.font = metrics.font;
+        self.width = metrics.width;
+        self.height = metrics.height;
+        self
     }
 
     pub fn grid(self, size: PhysicalSize<u32>) -> (usize, usize) {

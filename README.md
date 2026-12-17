@@ -28,10 +28,14 @@ For an optimized build use `cargo build --release --locked` followed by
 | --- | --- |
 | Select visible text | Left mouse drag |
 | Copy selection / paste text | Ctrl+Shift+C / Ctrl+Shift+V |
+| Zoom in / out (1 px per step, 8–48 px) | Shift + `+` / Shift + `-` |
 | Read older / newer output | Mouse wheel or Shift+PageUp / Shift+PageDown |
 | Oldest / newest output | Shift+Home / Shift+End |
 | Return to the live prompt | Type a key |
 | Interrupt / end shell input | Ctrl+C / Ctrl+D (handled by the child) |
+
+Zoom resizes the grid inside the current window. On US keyboards these shortcuts use
+Shift+= and Shift+-, so paste literal `+` and `_` when needed.
 
 History holds 2,000 rows; alternate-screen programs have separate contents without history.
 Applications can enable bracketed paste. Otherwise pasted newlines act like Enter. A Wayland

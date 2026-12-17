@@ -1,6 +1,17 @@
 use nc_parser::{KeyCode as Code, Modifiers, encode_key};
 use winit::keyboard::{Key, ModifiersState, NamedKey as Named};
 
+pub fn zoom_step(key: &Key, unshifted: &Key) -> Option<isize> {
+    // Shift can produce "+" from "=" or turn the minus key into "_".
+    [key, unshifted]
+        .into_iter()
+        .find_map(|k| match k.to_text() {
+            Some("+") => Some(1),
+            Some("-") => Some(-1),
+            _ => None,
+        })
+}
+
 pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     let mut clean = text.replace("\r\n", "\n").replace('\r', "\n");
     clean.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
@@ -84,6 +95,15 @@ pub fn encode(key: &Key, text: Option<&str>, state: ModifiersState, application:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zoom_recognizes_shifted_symbols_and_dedicated_keys() {
+        let key = |s: &str| Key::Character(s.into());
+        assert_eq!(zoom_step(&key("+"), &key("=")), Some(1));
+        assert_eq!(zoom_step(&key("_"), &key("-")), Some(-1));
+        assert_eq!(zoom_step(&key("*"), &key("+")), Some(1));
+        assert_eq!(zoom_step(&key("!"), &key("1")), None);
+    }
+
     #[test]
     fn paste_normalizes_line_endings_and_cannot_close_its_own_wrapper() {
         assert_eq!(paste("a\r\nb\n", false), b"a\rb\r");

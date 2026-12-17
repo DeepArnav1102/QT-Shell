@@ -13,10 +13,11 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::PhysicalSize,
-    event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
+    dpi::{PhysicalPosition, PhysicalSize},
+    event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
     keyboard::{Key, ModifiersState, NamedKey},
+    platform::modifier_supplement::KeyEventExtModifierSupplement,
     window::{Window, WindowId},
 };
 
@@ -49,6 +50,7 @@ struct View {
     session: Session,
     modifiers: ModifiersState,
     selection: Selection,
+    pointer: PhysicalPosition<f64>,
     clipboard: Option<arboard::Clipboard>,
     wheel: f64,
 }
@@ -84,6 +86,7 @@ impl View {
             session,
             modifiers: ModifiersState::empty(),
             selection: Selection::default(),
+            pointer: PhysicalPosition::default(),
             clipboard: None,
             wheel: 0.0,
         })
@@ -125,7 +128,47 @@ impl View {
         Ok(())
     }
 
-    fn key(&mut self, key: &Key, text: Option<&str>) {
+    fn update_grid(&mut self, font_changed: bool) {
+        if self.size.width == 0 || self.size.height == 0 {
+            return;
+        }
+        let (columns, rows) = self.theme.grid(self.size);
+        let resized = self.terminal.size() != (columns, rows);
+        if resized {
+            self.terminal.resize(columns, rows);
+        }
+        if resized || font_changed {
+            self.selection.clear();
+            self.selection
+                .motion(self.pointer, self.theme, &self.terminal);
+            self.session.send(Input::Resize(pty_size(
+                columns,
+                rows,
+                self.theme.width,
+                self.theme.height,
+            )));
+        }
+        self.window.request_redraw();
+    }
+
+    fn zoom(&mut self, step: isize) {
+        let theme = self
+            .theme
+            .with_font(self.theme.font.saturating_add_signed(step));
+        if theme.font != self.theme.font {
+            self.theme = theme;
+            self.renderer.set_theme(theme);
+            self.update_grid(true);
+        }
+    }
+
+    fn key(&mut self, event: &KeyEvent) {
+        let key = &event.logical_key;
+        if self.modifiers == ModifiersState::SHIFT
+            && let Some(step) = input::zoom_step(key, &event.key_without_modifiers())
+        {
+            return self.zoom(step);
+        }
         if self.modifiers == (ModifiersState::CONTROL | ModifiersState::SHIFT)
             && let Key::Character(c) = key
             && (c.eq_ignore_ascii_case("c") || c.eq_ignore_ascii_case("v"))
@@ -147,7 +190,7 @@ impl View {
         }
         self.send(input::encode(
             key,
-            text,
+            event.text.as_deref(),
             self.modifiers,
             self.terminal.application_cursor(),
         ));
@@ -231,21 +274,7 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 view.size = size;
-                if size.width == 0 || size.height == 0 {
-                    return;
-                }
-                let (columns, rows) = view.theme.grid(size);
-                if view.terminal.size() != (columns, rows) {
-                    view.selection.clear();
-                    view.terminal.resize(columns, rows);
-                    view.session.send(Input::Resize(pty_size(
-                        columns,
-                        rows,
-                        view.theme.width,
-                        view.theme.height,
-                    )));
-                }
-                view.window.request_redraw();
+                view.update_grid(false);
             }
             WindowEvent::ModifiersChanged(mods) => view.modifiers = mods.state(),
             WindowEvent::Focused(false) => {
@@ -253,6 +282,7 @@ impl ApplicationHandler for App {
                 view.selection.mouse(false);
             }
             WindowEvent::CursorMoved { position, .. } => {
+                view.pointer = position;
                 view.selection.motion(position, view.theme, &view.terminal);
                 if view.selection.dragging {
                     view.window.request_redraw();
@@ -283,7 +313,7 @@ impl ApplicationHandler for App {
                 is_synthetic: false,
                 ..
             } if event.state == ElementState::Pressed => {
-                view.key(&event.logical_key, event.text.as_deref());
+                view.key(&event);
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) =

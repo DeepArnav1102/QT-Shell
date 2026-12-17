@@ -31,6 +31,15 @@ impl Renderer {
         })
     }
 
+    pub fn set_theme(&mut self, theme: Theme) {
+        if theme.font != self.theme.font {
+            self.text.set_font(theme);
+        }
+        self.theme = theme;
+        self.image.fill(theme.bg);
+        self.last.clear();
+    }
+
     pub fn render(
         &mut self,
         terminal: &Terminal,
