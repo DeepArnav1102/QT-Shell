@@ -289,7 +289,6 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 view.size = size;
-                view.menu.motion(view.pointer, size.width);
                 view.update_grid(false);
             }
             WindowEvent::ModifiersChanged(mods) => view.modifiers = mods.state(),
@@ -303,13 +302,13 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 view.pointer = position;
                 view.selection.motion(position, view.theme, &view.terminal);
-                if view.menu.motion(position, view.size.width) || view.selection.dragging {
+                if view.menu.motion(position) || view.selection.dragging {
                     view.window.request_redraw();
                 }
             }
             WindowEvent::CursorLeft { .. } => {
                 view.pointer = PhysicalPosition::new(-1.0, -1.0);
-                if view.menu.motion(view.pointer, view.size.width) {
+                if view.menu.motion(view.pointer) {
                     view.window.request_redraw();
                 }
             }
@@ -319,9 +318,7 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let mut theme = view.theme;
-                if state == ElementState::Pressed
-                    && view.menu.press(view.pointer, view.size.width, &mut theme)
-                {
+                if state == ElementState::Pressed && view.menu.press(view.pointer, &mut theme) {
                     view.apply_theme(theme);
                     return;
                 }

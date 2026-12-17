@@ -45,12 +45,11 @@ compositor without data-control may need XWayland for clipboard access.
 
 Use the top bar to change the current session:
 
-- **Theme** sets the default text and background colors. Choose Default (your launch
-  settings), Midnight, Forest or Paper.
-- **Color scheme** changes the 16 ANSI colors, including existing output. Choose
-  Classic, Nord, Dracula or Daylight. Try Daylight with Paper for better contrast.
-  Explicit RGB colors and indexed colors 16–255 keep their values.
-- Click **−** or **+** to zoom, or click the font size to reset it to the launch value.
+- **Theme** selects a background style: Default, Midnight, Forest or Paper.
+- **Color scheme** changes plain text, the background and the 16 ANSI colors,
+  including existing output. Choose Classic, Nord, Dracula or Daylight.
+  Default with Classic restores your launch colors. Explicit RGB colors and
+  indexed colors 16–255 keep their values.
 
 Press Escape or click outside a menu to dismiss it.
 

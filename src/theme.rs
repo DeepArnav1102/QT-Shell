@@ -4,7 +4,6 @@ use winit::dpi::PhysicalSize;
 
 pub const BAR_HEIGHT: usize = 36;
 
-#[derive(PartialEq, Eq)]
 pub struct Scheme {
     pub name: &'static str,
     pub colors: [u32; 16],
@@ -49,7 +48,7 @@ pub struct Theme {
     pub padding: usize,
     pub fg: u32,
     pub bg: u32,
-    pub scheme: &'static Scheme,
+    pub scheme: usize,
 }
 
 impl Theme {
@@ -70,8 +69,12 @@ impl Theme {
             padding: 6,
             fg: 0xe7eaf0,
             bg: 0x12151b,
-            scheme: &SCHEMES[0],
+            scheme: 0,
         }
+    }
+
+    pub fn palette(self) -> &'static Scheme {
+        &SCHEMES[self.scheme]
     }
 
     pub fn with_font(mut self, font: usize) -> Self {

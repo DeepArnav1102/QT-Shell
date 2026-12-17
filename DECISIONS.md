@@ -67,8 +67,9 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   recomputes the grid and sends the new dimensions to the PTY. Font size is bounded
   to 8–48 px and padding to 0–64. Choose the system monospace face with fallback. Fixed
   3:5 width and 3:2 height relative to font size keep geometry deterministic; they can clip
-  unusually large bearings. No automatic DPI scaling. The scheme controls the first 16
-  colors; the rest follow the xterm cube and grey ramp.
+  unusually large bearings. No automatic DPI scaling. Each theme has a foreground and
+  background pair per scheme. The scheme also controls the first 16 indexed colors;
+  the rest follow the xterm cube and grey ramp.
 - Shape each occupied cell independently with advanced shaping. This keeps marks with their
   base and prevents ligatures or fallback widths displacing later columns. Cache alpha masks
   by text, bold and italic, tint at paint time, and reset at 1,024 entries instead of maintaining
