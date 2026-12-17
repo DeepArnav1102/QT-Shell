@@ -76,3 +76,33 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   four bytes per pixel plus a full-frame copy, but works regardless of swapchain buffer age.
   Cursor blink never reshapes text or invalidates cells. Same-content rewrites can still dirty
   a row. Tests exercise row identity, grid rounding, colors and real headless glyph painting.
+
+## Shell, PTY and input
+
+- Use `portable-pty` instead of pipes (no controlling terminal or line discipline) or a
+  hand-written fork/ioctl layer. A single native PTY launches the platform default program
+  in the caller's working directory. On Unix it checks `$SHELL`, the account entry, then
+  `/bin/sh`. `-e` passes an executable and argv directly without evaluating a command string.
+  Set `TERM=xterm-256color` for common terminfo availability and `COLORTERM=truecolor`
+  for RGB; these are compatibility hints, not full xterm conformance. Report the cell grid
+  and interior pixel dimensions, not the padded window, at creation and on grid changes.
+- One blocking reader and one blocking writer keep reads, writes and resize off winit's
+  event thread without an async runtime. A bounded 16 × 8 KiB output queue applies backpressure
+  to fast children. Each enqueue posts one lightweight event to wake winit, including when
+  idle. Only the UI mutates the terminal. Input and protocol responses share a FIFO with
+  resize, preserving ordering. A nonblocking send drops and logs overflow after 256 queued
+  requests rather than freezing the window if the child stops reading. A blocked paste
+  can delay a resize. Renderer and window failures are independent of the I/O workers.
+- Drop the parent slave immediately so EOF is observable. The reader wakes the UI at EOF;
+  `try_wait` before sleep also detects exit when a descendant inherited the slave. A 500 ms
+  blink timer bounds idle checks. Exit closes the window; failures reach stderr and a failure
+  exit code. Relaunch to restart. On close, session drop requests termination and reaps the
+  direct child. Do not join a reader blocked on an inherited descriptor. This is a single
+  session process; detached descendants aren't managed. A Unix test runs a real shell and
+  verifies a TTY, input, `stty size` after resize and a nonzero child status.
+- Only PTY output edits cells. Send CR for Enter, DEL for Backspace, and use `nc-parser`'s
+  `encode_key` for named keys, modifiers and F1–F12. Switch unmodified cursor keys to SS3
+  in application mode. Handle ASCII Ctrl combinations and Alt prefixes separately so complete
+  UTF-8 commits and multi-character events survive. IME commits are sent, preedit is not drawn.
+  Synthetic presses are ignored; OS key repeats work. Cursor blink is independent of DEC
+  visibility and resets on local input. Application keypad and extended key protocols are absent.

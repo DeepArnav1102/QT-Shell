@@ -1,5 +1,7 @@
 mod app;
+mod input;
 mod renderer;
+mod session;
 mod text;
 mod theme;
 mod window;
@@ -9,7 +11,7 @@ use winit::event_loop::EventLoop;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::new()?;
-    let mut app = App::default();
+    let mut app = App::new(event_loop.create_proxy());
 
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.error {

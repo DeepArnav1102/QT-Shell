@@ -1,4 +1,10 @@
-use crate::{renderer::Renderer, theme::Theme, window::create_window};
+use crate::{
+    input,
+    renderer::Renderer,
+    session::{self, Input, Session, pty_size},
+    theme::Theme,
+    window::create_window,
+};
 use rust_terminal::terminal::Terminal;
 use std::{
     sync::Arc,
@@ -7,18 +13,28 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::{ElementState, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow},
-    keyboard::{Key, NamedKey},
+    event::{ElementState, Ime, WindowEvent},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
+    keyboard::ModifiersState,
     window::{Window, WindowId},
 };
 
 const BLINK: Duration = Duration::from_millis(500);
 
-#[derive(Default)]
 pub struct App {
+    proxy: EventLoopProxy<()>,
     view: Option<View>,
     pub error: Option<Box<dyn std::error::Error>>,
+}
+
+impl App {
+    pub fn new(proxy: EventLoopProxy<()>) -> Self {
+        Self {
+            proxy,
+            view: None,
+            error: None,
+        }
+    }
 }
 
 struct View {
@@ -29,15 +45,29 @@ struct View {
     size: PhysicalSize<u32>,
     blink: bool,
     next_blink: Instant,
+    session: Session,
+    modifiers: ModifiersState,
 }
 
 impl View {
-    fn new(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn std::error::Error>> {
+    fn new(
+        event_loop: &ActiveEventLoop,
+        proxy: EventLoopProxy<()>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let command = session::command()?;
         let theme = Theme::load();
         let window = Arc::new(create_window(event_loop, theme)?);
+        window.set_ime_allowed(true);
         let renderer = Renderer::new(window.clone(), theme)?;
         let size = window.inner_size();
         let (columns, rows) = theme.grid(size);
+        let session = Session::spawn(
+            command,
+            pty_size(columns, rows, theme.width, theme.height),
+            move || {
+                let _ = proxy.send_event(());
+            },
+        )?;
         window.request_redraw();
         Ok(Self {
             window,
@@ -47,7 +77,20 @@ impl View {
             size,
             blink: true,
             next_blink: Instant::now() + BLINK,
+            session,
+            modifiers: ModifiersState::empty(),
         })
+    }
+
+    fn send(&mut self, bytes: Vec<u8>) {
+        if bytes.is_empty() {
+            return;
+        }
+        self.session.send(Input::Bytes(bytes));
+        self.terminal.scroll_view(isize::MIN);
+        self.blink = true;
+        self.next_blink = Instant::now() + BLINK;
+        self.window.request_redraw();
     }
 }
 
@@ -56,7 +99,7 @@ impl ApplicationHandler for App {
         if self.view.is_some() {
             return;
         }
-        match View::new(event_loop) {
+        match View::new(event_loop, self.proxy.clone()) {
             Ok(view) => self.view = Some(view),
             Err(e) => {
                 self.error = Some(e);
@@ -65,8 +108,42 @@ impl ApplicationHandler for App {
         }
     }
 
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, (): ()) {
+        let Some(view) = &mut self.view else { return };
+        if let Ok(event) = view.session.output.try_recv() {
+            match event {
+                Ok(bytes) => {
+                    let replies = view.terminal.write_output(&bytes);
+                    if !replies.is_empty() {
+                        view.session.send(Input::Bytes(replies));
+                    }
+                    view.window.request_redraw();
+                }
+                Err(e) => {
+                    self.error = Some(format!("PTY I/O failed: {e}").into());
+                    event_loop.exit();
+                }
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let Some(view) = &mut self.view else { return };
+        match view.session.status() {
+            Ok(None) => {}
+            Ok(Some(status)) => {
+                if !status.success() {
+                    self.error = Some(format!("Terminal child: {status}").into());
+                }
+                event_loop.exit();
+                return;
+            }
+            Err(e) => {
+                self.error = Some(e.into());
+                event_loop.exit();
+                return;
+            }
+        }
         let now = Instant::now();
         if now >= view.next_blink {
             view.blink = !view.blink;
@@ -86,21 +163,31 @@ impl ApplicationHandler for App {
                     return;
                 }
                 let (columns, rows) = view.theme.grid(size);
-                view.terminal.resize(columns, rows);
+                if view.terminal.size() != (columns, rows) {
+                    view.terminal.resize(columns, rows);
+                    view.session.send(Input::Resize(pty_size(
+                        columns,
+                        rows,
+                        view.theme.width,
+                        view.theme.height,
+                    )));
+                }
                 view.window.request_redraw();
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let bytes: &[u8] = match event.logical_key {
-                    Key::Named(NamedKey::Backspace) => b"\x08 \x08",
-                    Key::Named(NamedKey::Enter) => b"\r\n",
-                    Key::Named(NamedKey::ArrowLeft) => b"\x1b[D",
-                    Key::Named(NamedKey::ArrowRight) => b"\x1b[C",
-                    _ => event.text.as_deref().unwrap_or_default().as_bytes(),
-                };
-                view.terminal.write_output(bytes);
-                view.blink = true;
-                view.next_blink = Instant::now() + BLINK;
-                view.window.request_redraw();
+            WindowEvent::ModifiersChanged(mods) => view.modifiers = mods.state(),
+            WindowEvent::Focused(false) => view.modifiers = ModifiersState::empty(),
+            WindowEvent::Ime(Ime::Commit(text)) => view.send(text.into_bytes()),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
+                view.send(input::encode(
+                    &event.logical_key,
+                    event.text.as_deref(),
+                    view.modifiers,
+                    view.terminal.application_cursor(),
+                ));
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = view.renderer.render(&view.terminal, view.size, view.blink) {
