@@ -85,14 +85,11 @@ impl Theme {
         self
     }
 
-    pub fn grid(self, size: PhysicalSize<u32>) -> (usize, usize) {
-        let cells = |pixels: u32, step: usize| {
-            ((pixels as usize).saturating_sub(self.padding * 2) / step).clamp(1, u16::MAX as usize)
+    pub fn grid(self, width: usize, height: usize) -> (usize, usize) {
+        let cells = |pixels: usize, step: usize| {
+            (pixels.saturating_sub(self.padding * 2) / step).clamp(1, u16::MAX as usize)
         };
-        (
-            cells(size.width, self.width),
-            cells(size.height.saturating_sub(BAR_HEIGHT as u32), self.height),
-        )
+        (cells(width, self.width), cells(height, self.height))
     }
 
     pub fn pixels(self, cols: usize, rows: usize) -> PhysicalSize<u32> {
@@ -149,12 +146,11 @@ mod tests {
     #[test]
     fn geometry_uses_complete_cells_and_two_padding_edges() {
         let t = Theme::new(15);
-        let mut size = t.pixels(80, 24);
-        assert_eq!(t.grid(size), (80, 24));
-        size.width -= 1;
-        size.height += t.height as u32;
-        assert_eq!(t.grid(size), (79, 25));
-        assert_eq!(t.grid(PhysicalSize::new(1, 0)), (1, 1));
+        let size = t.pixels(80, 24);
+        let (w, h) = (size.width as usize, size.height as usize - BAR_HEIGHT);
+        assert_eq!(t.grid(w, h), (80, 24));
+        assert_eq!(t.grid(w - 1, h + t.height), (79, 25));
+        assert_eq!(t.grid(1, 0), (1, 1));
     }
 
     #[test]

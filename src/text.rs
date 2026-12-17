@@ -39,7 +39,7 @@ impl TextRenderer {
         }
     }
 
-    // Only the menu's fixed labels use this cache.
+    // Only menu items and numbered tab labels use this cache.
     pub fn label(&mut self, text: &str) -> &[MaskPixel] {
         self.labels.entry(text.into()).or_insert_with(|| {
             rasterize(

@@ -17,15 +17,28 @@ cargo run --locked
 cargo run --locked -- -e /bin/bash --noprofile --norc
 ```
 
-The default is your login shell in the launching directory. The window closes when
-the child exits. Run again to restart. Start from another terminal to see diagnostics.
+The default is your login shell in the launching directory. `-e` applies to the first
+pane only. Start from another terminal to see diagnostics.
 For an optimized build use `cargo build --release --locked` followed by
 `target/release/rust-terminal`.
+
+## Tabs and split panes
+
+Open **Terminal** in the top bar to create a **New tab**, **Split horizontally**
+(top and bottom), or **Split vertically** (left and right). A split divides the
+focused pane, so you can combine the two directions. Click a pane to focus it;
+the colored line marks the active pane. Click a tab to return to its layout.
+
+Each pane runs an independent shell with its own scrollback. Use **Terminal →
+Close pane** or type `exit` to close one. The last pane in a tab closes that tab,
+and the last shell closes the window. Zoom and appearance apply across the window.
 
 ## Controls
 
 | Action | Binding |
 | --- | --- |
+| New tab / close focused pane | Ctrl+Shift+T / Ctrl+Shift+W |
+| Previous / next tab | Ctrl+PageUp / Ctrl+PageDown |
 | Select visible text | Left mouse drag |
 | Copy selection / paste text | Ctrl+Shift+C / Ctrl+Shift+V |
 | Zoom in / out (1 px per step, 8–48 px) | Shift + `+` / Shift + `-` |

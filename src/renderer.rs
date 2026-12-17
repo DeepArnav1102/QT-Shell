@@ -1,9 +1,9 @@
 pub mod menu;
 
 use crate::{
-    selection::Selection,
     text::TextRenderer,
-    theme::{BAR_HEIGHT, Theme},
+    theme::Theme,
+    workspace::{Rect, Workspace},
 };
 use nc_parser::{CursorStyle, UnderlineStyle};
 use rust_terminal::terminal::{Line, Terminal};
@@ -38,16 +38,18 @@ impl Renderer {
             self.text.set_font(theme);
         }
         self.theme = theme;
-        self.image.fill(theme.bg);
+        self.invalidate();
+    }
+
+    pub fn invalidate(&mut self) {
         self.last.clear();
     }
 
     pub fn render(
         &mut self,
-        terminal: &Terminal,
+        workspace: &Workspace,
         size: PhysicalSize<u32>,
         blink: bool,
-        selection: &Selection,
         menu: &menu::MenuBar,
     ) -> Result<(), SoftBufferError> {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
@@ -57,47 +59,62 @@ impl Renderer {
         if self.size != size {
             self.surface.resize(w, h)?;
             self.size = size;
-            self.image = vec![self.theme.bg; width * height];
+            self.image.resize(width * height, 0);
             self.last.clear();
         }
-        let mut canvas = Canvas::terminal(&mut self.image, width, height);
-        for row in 0..terminal.size().1 {
-            let Some(line) = terminal.line(row) else {
-                continue;
-            };
-            if self
-                .last
-                .get(row)
-                .is_some_and(|prev| Rc::ptr_eq(prev, line))
-            {
-                continue;
+        let t = self.theme;
+        let full = self.last.is_empty();
+        if full {
+            self.image.fill(blend(t.fg, t.bg, 65));
+        }
+        let mut index = 0;
+        for id in &workspace.visible {
+            let pane = &workspace.panes[id];
+            let mut canvas = Canvas::pane(&mut self.image, width, pane.rect);
+            if full {
+                canvas.rect(0, 0, pane.rect.w, pane.rect.h, t.bg);
             }
-            canvas.line(&mut self.text, self.theme, row, line);
-            if row == self.last.len() {
-                self.last.push(line.clone());
-            } else {
-                self.last[row] = line.clone();
+            for row in 0..pane.terminal.size().1 {
+                let line = pane.terminal.line(row).unwrap();
+                if full {
+                    canvas.line(&mut self.text, t, row, line);
+                    self.last.push(line.clone());
+                } else if pane.sync_deadline.is_none() && !Rc::ptr_eq(&self.last[index], line) {
+                    canvas.line(&mut self.text, t, row, line);
+                    self.last[index] = line.clone();
+                }
+                index += 1;
             }
         }
         let mut frame = self.surface.buffer_mut()?;
         frame.copy_from_slice(&self.image);
-        let mut canvas = Canvas::terminal(&mut frame, width, height);
-        let t = self.theme;
-        for (row, range) in selection.ranges(terminal) {
-            canvas.invert(
-                t.padding + range.start * t.width,
-                t.padding + row * t.height,
-                range.len() * t.width,
-                t.height,
-            );
+        for id in &workspace.visible {
+            let pane = &workspace.panes[id];
+            let mut canvas = Canvas::pane(&mut frame, width, pane.rect);
+            for (row, range) in pane.selection.ranges(&pane.terminal) {
+                canvas.invert(
+                    t.padding + range.start * t.width,
+                    t.padding + row * t.height,
+                    range.len() * t.width,
+                    t.height,
+                );
+            }
+            if *id == workspace.focus() {
+                if pane.sync_deadline.is_none() {
+                    canvas.cursor(t, &pane.terminal, blink);
+                }
+                if workspace.visible.len() > 1 {
+                    canvas.rect(0, 0, pane.rect.w, 2, t.palette().colors[4]);
+                }
+            }
         }
-        canvas.cursor(t, terminal, blink);
         let mut window = Canvas {
             pixels: &mut frame,
             width,
             height,
+            stride: width,
         };
-        menu.draw(&mut window, &mut self.text, t);
+        menu.draw(&mut window, &mut self.text, t, workspace.tabs());
         frame.present()
     }
 }
@@ -106,22 +123,24 @@ struct Canvas<'a> {
     pixels: &'a mut [u32],
     width: usize,
     height: usize,
+    stride: usize,
 }
 
 impl<'a> Canvas<'a> {
-    fn terminal(pixels: &'a mut [u32], width: usize, height: usize) -> Self {
-        let top = BAR_HEIGHT.min(height);
+    fn pane(pixels: &'a mut [u32], stride: usize, rect: Rect) -> Self {
+        let start = (rect.y * stride + rect.x).min(pixels.len());
         Self {
-            pixels: &mut pixels[top * width..],
-            width,
-            height: height - top,
+            pixels: &mut pixels[start..],
+            width: rect.w,
+            height: rect.h,
+            stride,
         }
     }
 
     fn invert(&mut self, x: usize, y: usize, w: usize, h: usize) {
         for row in y..(y + h).min(self.height) {
             for col in x..(x + w).min(self.width) {
-                self.pixels[row * self.width + col] ^= 0xffffff;
+                self.pixels[row * self.stride + col] ^= 0xffffff;
             }
         }
     }
@@ -131,7 +150,7 @@ impl<'a> Canvas<'a> {
             return;
         }
         for row in y..(y + h).min(self.height) {
-            let start = row * self.width + x;
+            let start = row * self.stride + x;
             self.pixels[start..start + w.min(self.width - x)].fill(color);
         }
     }
@@ -161,7 +180,7 @@ impl<'a> Canvas<'a> {
             if cell.text != " " && !self.cell_graphic(&cell.text, x, y, w, t.height, fg) {
                 for &(dx, dy, alpha) in text.mask(cell) {
                     if dx < w && dy < t.height && x + dx < self.width && y + dy < self.height {
-                        let p = &mut self.pixels[(y + dy) * self.width + x + dx];
+                        let p = &mut self.pixels[(y + dy) * self.stride + x + dx];
                         *p = blend(fg, *p, alpha);
                     }
                 }
@@ -277,6 +296,7 @@ mod tests {
             pixels: &mut pixels,
             width: 9,
             height: 42,
+            stride: 9,
         };
         canvas.cell_graphic("▀", 0, 0, 9, 21, 1);
         canvas.cell_graphic("▄", 0, 0, 9, 21, 2);
@@ -300,6 +320,7 @@ mod tests {
             pixels: &mut pixels,
             width: 40,
             height: 32,
+            stride: 40,
         };
         canvas.line(
             &mut TextRenderer::new(theme),

@@ -6,12 +6,13 @@ mod session;
 mod text;
 mod theme;
 mod window;
+mod workspace;
 
 use app::App;
 use winit::event_loop::EventLoop;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let event_loop = EventLoop::new()?;
+    let event_loop = EventLoop::with_user_event().build()?;
     let mut app = App::new(event_loop.create_proxy());
 
     event_loop.run_app(&mut app)?;

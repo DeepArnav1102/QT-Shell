@@ -26,8 +26,14 @@ pub fn command() -> Result<CommandBuilder, Box<dyn std::error::Error>> {
         cmd.args(args);
         cmd
     } else {
-        CommandBuilder::new_default_prog()
+        return shell();
     };
+    cmd.cwd(std::env::current_dir()?);
+    Ok(cmd)
+}
+
+pub fn shell() -> Result<CommandBuilder, Box<dyn std::error::Error>> {
+    let mut cmd = CommandBuilder::new_default_prog();
     cmd.cwd(std::env::current_dir()?);
     Ok(cmd)
 }
