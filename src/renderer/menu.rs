@@ -1,5 +1,5 @@
 use super::{Canvas, TextRenderer, Theme, blend};
-use crate::theme::{BAR_HEIGHT, SCHEMES, Scheme};
+use crate::theme::{ACCENT, BAR_HEIGHT};
 use crate::workspace::{Split, TAB_HEIGHT};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 
@@ -9,14 +9,12 @@ const THEMES: usize = 4;
 
 struct Preset {
     name: &'static str,
-    // Plain text and background for each scheme, in SCHEMES order.
-    colors: [(u32, u32); SCHEMES.len()],
+    colors: (u32, u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dropdown {
     Theme,
-    Scheme,
     Terminal,
 }
 
@@ -90,39 +88,19 @@ impl MenuBar {
             themes: [
                 Preset {
                     name: "Default",
-                    colors: [
-                        (t.fg, t.bg),
-                        (0xd8dee9, 0x2e3440),
-                        (0xf8f8f2, 0x282a36),
-                        (0x24292f, 0xffffff),
-                    ],
+                    colors: (t.fg, t.bg),
                 },
                 Preset {
                     name: "Midnight",
-                    colors: [
-                        (0xd7e3ff, 0x101b33),
-                        (0xc7e6ff, 0x1e3049),
-                        (0xe0ceff, 0x201b3d),
-                        (0x162d50, 0xe2efff),
-                    ],
+                    colors: (0xd7e3ff, 0x101b33),
                 },
                 Preset {
                     name: "Forest",
-                    colors: [
-                        (0xd4e8dc, 0x10251f),
-                        (0xd3f2ee, 0x20393d),
-                        (0xe6ffd5, 0x193129),
-                        (0x15372b, 0xe5f5e9),
-                    ],
+                    colors: (0xd4e8dc, 0x10251f),
                 },
                 Preset {
                     name: "Paper",
-                    colors: [
-                        (0x282c34, 0xf8f6ef),
-                        (0x2e3440, 0xe5e9f0),
-                        (0x362748, 0xf3e8ff),
-                        (0x382d1c, 0xfff3d7),
-                    ],
+                    colors: (0x282c34, 0xf8f6ef),
                 },
             ],
             selected_theme: 0,
@@ -133,8 +111,11 @@ impl MenuBar {
 
     pub fn minimum_size(t: Theme) -> PhysicalSize<u32> {
         let cell = t.pixels(1, 1);
-        let height = BAR_HEIGHT + ROW * THEMES.max(SCHEMES.len()) + 2;
-        PhysicalSize::new(376, (cell.height + TAB_HEIGHT as u32).max(height as u32))
+        let height = BAR_HEIGHT + ROW * THEMES.max(COMMANDS.len()) + 2;
+        PhysicalSize::new(
+            (104 + PANEL + 6) as u32,
+            (cell.height + TAB_HEIGHT as u32).max(height as u32),
+        )
     }
 
     // Share bounds between hit testing and painting.
@@ -142,15 +123,13 @@ impl MenuBar {
         use Button::*;
         let bar = [
             (Toggle(Dropdown::Theme), 6, 0, 94, BAR_HEIGHT),
-            (Toggle(Dropdown::Scheme), 104, 0, 146, BAR_HEIGHT),
-            (Toggle(Dropdown::Terminal), 254, 0, 116, BAR_HEIGHT),
+            (Toggle(Dropdown::Terminal), 104, 0, 116, BAR_HEIGHT),
         ];
         bar.into_iter()
             .chain(self.open.into_iter().flat_map(|menu| {
                 let (x, count) = match menu {
                     Dropdown::Theme => (6, self.themes.len()),
-                    Dropdown::Scheme => (104, SCHEMES.len()),
-                    Dropdown::Terminal => (370 - PANEL, COMMANDS.len()),
+                    Dropdown::Terminal => (104, COMMANDS.len()),
                 };
                 (0..count).map(move |i| (Choice(menu, i), x, BAR_HEIGHT + i * ROW, PANEL, ROW))
             }))
@@ -180,13 +159,10 @@ impl MenuBar {
         let previous = self.open.take();
         match self.hover {
             Some(Button::Toggle(menu)) => self.open = (previous != Some(menu)).then_some(menu),
-            Some(Button::Choice(menu, i)) => {
-                match menu {
-                    Dropdown::Theme => self.selected_theme = i,
-                    Dropdown::Scheme => theme.scheme = i,
-                    Dropdown::Terminal => return Some(COMMANDS[i].1),
-                }
-                (theme.fg, theme.bg) = self.themes[self.selected_theme].colors[theme.scheme];
+            Some(Button::Choice(Dropdown::Terminal, i)) => return Some(COMMANDS[i].1),
+            Some(Button::Choice(Dropdown::Theme, i)) => {
+                self.selected_theme = i;
+                (theme.fg, theme.bg) = self.themes[i].colors;
             }
             None if previous.is_none() && pos.y >= BAR_HEIGHT as f64 => return None,
             None => {}
@@ -212,7 +188,7 @@ impl MenuBar {
             for (x, w, i, label) in tab_slots(c.width, tabs) {
                 if i == tabs.0 {
                     c.rect(x, BAR_HEIGHT, w, TAB_HEIGHT, t.bg);
-                    c.rect(x, BAR_HEIGHT, w, 2, t.palette().colors[4]);
+                    c.rect(x, BAR_HEIGHT, w, 2, ACCENT);
                 }
                 c.rect(x + w.saturating_sub(1), BAR_HEIGHT, 1, TAB_HEIGHT, border);
                 c.label(text, &label, x + 10, BAR_HEIGHT + TAB_HEIGHT / 2, t.fg);
@@ -229,14 +205,9 @@ impl MenuBar {
                     c.rect(x, y + h, w, 1, border);
                     let (name, selected) = match menu {
                         Dropdown::Theme => {
-                            let (fg, bg) = self.themes[i].colors[t.scheme];
+                            let (fg, bg) = self.themes[i].colors;
                             c.sample(x + 12, center, fg, bg);
                             (self.themes[i].name, i == self.selected_theme)
-                        }
-                        Dropdown::Scheme => {
-                            let scheme = &SCHEMES[i];
-                            c.swatch(x + 12, center, scheme);
-                            (scheme.name, i == t.scheme)
                         }
                         Dropdown::Terminal => {
                             c.command_icon(x + 12, center, COMMANDS[i].1, t.fg);
@@ -256,10 +227,6 @@ impl MenuBar {
                         Dropdown::Theme => {
                             c.sample(x + 8, center, t.fg, t.bg);
                             c.label(text, "Theme", x + 30, center, t.fg);
-                        }
-                        Dropdown::Scheme => {
-                            c.swatch(x + 8, center, t.palette());
-                            c.label(text, "Color scheme", x + 36, center, t.fg);
                         }
                         Dropdown::Terminal => {
                             c.label(text, ">_", x + 8, center, t.fg);
@@ -309,12 +276,6 @@ impl Canvas<'_> {
         self.rect(x + 7, center - 6, 6, 12, fg);
     }
 
-    fn swatch(&mut self, x: usize, center: usize, scheme: &Scheme) {
-        for i in 0..5 {
-            self.rect(x + i * 4, center - 6, 4, 12, scheme.colors[i + 1]);
-        }
-    }
-
     fn label(&mut self, text: &mut TextRenderer, label: &str, x: usize, center: usize, fg: u32) {
         for &(dx, dy, alpha) in text.label(label) {
             let (px, py) = (x + dx, center - 10 + dy);
@@ -352,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_consumes_clicks_and_keeps_settings_independent() {
+    fn menu_consumes_clicks_and_restores_launch_colors() {
         let mut theme = Theme::new(18);
         theme.bg = 0x112233;
         let mut menu = MenuBar::new(theme);
@@ -360,19 +321,9 @@ mod tests {
             |x, y, theme: &mut Theme| menu.press(PhysicalPosition::new(x, y), theme).is_some();
         assert!(click(40.0, 15.0, &mut theme));
         assert!(click(50.0, 80.0, &mut theme));
-        let midnight = (theme.fg, theme.bg);
-        assert_ne!(midnight.1, 0x112233);
-        assert!(click(150.0, 15.0, &mut theme));
-        assert!(click(155.0, 114.0, &mut theme));
-        assert_eq!(theme.palette().name, "Dracula");
-        assert_ne!(theme.fg, midnight.0);
-        assert_ne!(theme.bg, midnight.1);
+        assert_ne!(theme.bg, 0x112233);
         assert!(click(40.0, 15.0, &mut theme));
         assert!(click(40.0, 52.0, &mut theme));
-        assert_eq!(theme.palette().name, "Dracula");
-        assert_eq!((theme.fg, theme.bg), (0xf8f8f2, 0x282a36));
-        assert!(click(150.0, 15.0, &mut theme));
-        assert!(click(155.0, 52.0, &mut theme));
         assert_eq!(theme.bg, 0x112233);
         assert_eq!(theme.font, 18);
         assert!(click(40.0, 15.0, &mut theme));

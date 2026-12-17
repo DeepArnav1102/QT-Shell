@@ -2,7 +2,7 @@ pub mod menu;
 
 use crate::{
     text::TextRenderer,
-    theme::Theme,
+    theme::{ACCENT, Theme, resolve},
     workspace::{Rect, Workspace},
 };
 use nc_parser::{CursorStyle, UnderlineStyle};
@@ -104,7 +104,7 @@ impl Renderer {
                     canvas.cursor(t, &pane.terminal, blink);
                 }
                 if workspace.visible.len() > 1 {
-                    canvas.rect(0, 0, pane.rect.w, 2, t.palette().colors[4]);
+                    canvas.rect(0, 0, pane.rect.w, 2, ACCENT);
                 }
             }
         }
@@ -157,7 +157,6 @@ impl<'a> Canvas<'a> {
 
     fn line(&mut self, text: &mut TextRenderer, t: Theme, row: usize, line: &Line) {
         let y = t.padding + row * t.height;
-        let scheme = t.palette();
         for (col, cell) in line.cells.iter().enumerate() {
             if cell.width == 0 {
                 continue;
@@ -165,8 +164,8 @@ impl<'a> Canvas<'a> {
             let x = t.padding + col * t.width;
             let w = t.width * cell.width;
             let style = cell.style;
-            let mut fg = scheme.resolve(style.foreground, t.fg);
-            let mut bg = scheme.resolve(style.background, t.bg);
+            let mut fg = resolve(style.foreground, t.fg);
+            let mut bg = resolve(style.background, t.bg);
             if style.inverse {
                 std::mem::swap(&mut fg, &mut bg);
             }
@@ -186,7 +185,7 @@ impl<'a> Canvas<'a> {
                 }
             }
             if style.underline_style != UnderlineStyle::None {
-                let color = scheme.resolve(style.underline_color, fg);
+                let color = resolve(style.underline_color, fg);
                 self.rect(x, y + t.height - 3, w, 1, color);
                 if style.double_underline {
                     self.rect(x, y + t.height - 1, w, 1, color);

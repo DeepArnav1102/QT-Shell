@@ -173,6 +173,21 @@ impl View {
                 return;
             }
         }
+        if self.modifiers == ModifiersState::ALT
+            && self.workspace.visible.len() > 1
+            && let Key::Named(
+                arrow @ (NamedKey::ArrowLeft
+                | NamedKey::ArrowRight
+                | NamedKey::ArrowUp
+                | NamedKey::ArrowDown),
+            ) = key
+        {
+            self.workspace.move_focus(*arrow);
+            self.blink = true;
+            self.next_blink = Instant::now() + BLINK;
+            self.window.request_redraw();
+            return;
+        }
         if self.modifiers == ModifiersState::SHIFT
             && let Some(step) = input::zoom_step(key, &event.key_without_modifiers())
         {

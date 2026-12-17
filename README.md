@@ -26,8 +26,9 @@ For an optimized build use `cargo build --release --locked` followed by
 
 Open **Terminal** in the top bar to create a **New tab**, **Split horizontally**
 (top and bottom), or **Split vertically** (left and right). A split divides the
-focused pane, so you can combine the two directions. Click a pane to focus it;
-the colored line marks the active pane. Click a tab to return to its layout.
+focused pane, so you can combine the two directions. Click a pane or press
+**Alt+Arrow** to focus a neighboring pane in the current tab. The colored line
+marks the active pane. Click a tab to return to its layout.
 
 Each pane runs an independent shell with its own scrollback. Use **Terminal →
 Close pane** or type `exit` to close one. The last pane in a tab closes that tab,
@@ -38,6 +39,7 @@ and the last shell closes the window. Zoom and appearance apply across the windo
 | Action | Binding |
 | --- | --- |
 | New tab / close focused pane | Ctrl+Shift+T / Ctrl+Shift+W |
+| Focus pane left / right / above / below | Alt+← / Alt+→ / Alt+↑ / Alt+↓ |
 | Previous / next tab | Ctrl+PageUp / Ctrl+PageDown |
 | Select visible text | Left mouse drag |
 | Copy selection / paste text | Ctrl+Shift+C / Ctrl+Shift+V |
@@ -56,13 +58,8 @@ compositor without data-control may need XWayland for clipboard access.
 
 ## Appearance
 
-Use the top bar to change the current session:
-
-- **Theme** selects a background style: Default, Midnight, Forest or Paper.
-- **Color scheme** changes plain text, the background and the 16 ANSI colors,
-  including existing output. Choose Classic, Nord, Dracula or Daylight.
-  Default with Classic restores your launch colors. Explicit RGB colors and
-  indexed colors 16–255 keep their values.
+Select **Theme** in the top bar to choose Midnight, Forest or Paper.
+Default restores your launch foreground and background colors.
 
 Press Escape or click outside a menu to dismiss it.
 

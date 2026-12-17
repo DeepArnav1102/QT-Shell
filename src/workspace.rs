@@ -6,12 +6,14 @@ use crate::{
 use portable_pty::CommandBuilder;
 use rust_terminal::terminal::Terminal;
 use std::{
+    cmp::Reverse,
     collections::BTreeMap,
     time::{Duration, Instant},
 };
 use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event_loop::EventLoopProxy,
+    keyboard::NamedKey,
 };
 
 pub type Id = usize;
@@ -67,6 +69,36 @@ impl Rect {
     fn contains(self, p: PhysicalPosition<f64>) -> bool {
         (self.x as f64..(self.x + self.w) as f64).contains(&p.x)
             && (self.y as f64..(self.y + self.h) as f64).contains(&p.y)
+    }
+
+    // Only cross the requested divider. Prefer the longest shared edge, then
+    // the closest center; equal candidates keep their top-to-bottom/left-to-right order.
+    fn neighbor(self, arrow: NamedKey, panes: impl Iterator<Item = (Id, Rect)>) -> Option<Id> {
+        panes
+            .filter_map(|(id, other)| {
+                if other.w == 0 || other.h == 0 {
+                    return None;
+                }
+                let (a, b, c, d) = match arrow {
+                    NamedKey::ArrowLeft if other.x + other.w + DIVIDER == self.x => {
+                        (self.y, self.y + self.h, other.y, other.y + other.h)
+                    }
+                    NamedKey::ArrowRight if self.x + self.w + DIVIDER == other.x => {
+                        (self.y, self.y + self.h, other.y, other.y + other.h)
+                    }
+                    NamedKey::ArrowUp if other.y + other.h + DIVIDER == self.y => {
+                        (self.x, self.x + self.w, other.x, other.x + other.w)
+                    }
+                    NamedKey::ArrowDown if self.y + self.h + DIVIDER == other.y => {
+                        (self.x, self.x + self.w, other.x, other.x + other.w)
+                    }
+                    _ => return None,
+                };
+                let overlap = b.min(d).saturating_sub(a.max(c));
+                (overlap > 0).then_some((id, Reverse(overlap), (a + b).abs_diff(c + d)))
+            })
+            .min_by_key(|&(_, overlap, distance)| (overlap, distance))
+            .map(|(id, ..)| id)
     }
 }
 
@@ -264,6 +296,14 @@ impl Workspace {
         self.tabs[self.active].focus = id;
     }
 
+    pub fn move_focus(&mut self, arrow: NamedKey) {
+        let current = self.panes[&self.focus()].rect;
+        let panes = self.visible.iter().map(|&id| (id, self.panes[&id].rect));
+        if let Some(id) = current.neighbor(arrow, panes) {
+            self.select_pane(id);
+        }
+    }
+
     pub fn select_tab(&mut self, index: usize) {
         self.focused().selection.mouse(false);
         self.active = index;
@@ -343,6 +383,46 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_cross_only_the_adjacent_divider_in_nested_splits() {
+        use NamedKey::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+        let mut layout = Layout::Leaf(0);
+        layout.split(0, Split::Vertical, 1);
+        layout.split(1, Split::Horizontal, 2);
+        layout.split(2, Split::Vertical, 3);
+        let mut panes = Vec::new();
+        // Equal-size neighbors on both axes exercise the top/left tie break.
+        layout.visit(
+            Rect::body(PhysicalSize::new(730, 576), 2),
+            &mut |id, rect| {
+                panes.push((id, rect));
+            },
+        );
+        let next = |i: usize, arrow| panes[i].1.neighbor(arrow, panes.iter().copied());
+        assert_eq!(next(0, ArrowLeft), None);
+        assert_eq!(next(0, ArrowRight), Some(1));
+        assert_eq!(next(1, ArrowDown), Some(2));
+        assert_eq!(next(2, ArrowRight), Some(3));
+        assert_eq!(next(3, ArrowUp), Some(1));
+        assert_eq!(next(3, ArrowLeft), Some(2));
+        assert_eq!(next(2, ArrowLeft), Some(0));
+        assert_eq!(next(1, ArrowRight), None);
+        assert_eq!(next(3, ArrowDown), None);
+
+        // An odd number of available pixels gives the right pane a longer edge.
+        let mut resized = Vec::new();
+        layout.visit(
+            Rect::body(PhysicalSize::new(732, 576), 2),
+            &mut |id, rect| {
+                resized.push((id, rect));
+            },
+        );
+        assert_eq!(
+            resized[1].1.neighbor(ArrowDown, resized.into_iter()),
+            Some(3)
+        );
+    }
 
     #[test]
     fn nested_splits_route_hits_and_expand_the_surviving_subtree() {
