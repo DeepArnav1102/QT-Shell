@@ -2,6 +2,8 @@
 name = "rust-terminal"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.89"
+description = "A native, single-session terminal emulator using nc-parser"
 
 [dependencies]
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }

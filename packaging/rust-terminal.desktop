@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rust Terminal
+Comment=Open an interactive shell
+Exec=rust-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;

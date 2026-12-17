@@ -135,3 +135,17 @@ stream parser lives outside the resettable state. This also avoids a whole event
 read. A regression stream splits RGB styling immediately after reset. The adversarial corpus
 also checks that an oversized OSC is discarded through its terminator and that scrolling
 past the history limit evicts the oldest row.
+
+## Build and distribution
+
+- Target Linux first: this is the platform exercised with a real desktop, Unix PTY,
+  `stty` and shell. The window, clipboard and PTY dependencies have other backends,
+  but they are unverified. Rust 2024 was already in use. The Linux locked dependency
+  graph includes `cosmic-text`, `font-types` and `smol_str` requiring Rust 1.89;
+  declare that floor and retain `Cargo.lock` for repeatable application builds.
+- A prefix-relative tarball contains the native executable, a freedesktop launcher using
+  the standard terminal icon, and user and design docs. This works with a per-user prefix
+  or distribution staging, needs no privileged installer and avoids maintaining distro-specific
+  dependency names. It does not bundle libc, fonts or a shell. The launcher resolves via
+  `PATH`. Run packaging on the target architecture; the filename uses the host architecture.
+  The script accepts a binary path to support staging independently of Cargo build profiles.
