@@ -50,3 +50,29 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
 - `tests/streams.rs` checks every two-way split of a mixed stream against concrete rows,
   styles, cursor and reply, plus invalid bytes, scrolling, resize and edits. Comparing chunks
   alone could pass even if both parses were equally wrong.
+
+## Geometry and rendering
+
+- Keep winit, softbuffer and cosmic-text. They already handle native events, CPU presentation
+  and system font discovery. No GPU requirement. Request an initial 80×24 interior; derive
+  live dimensions by subtracting both padding edges, then dividing by the cell pitch.
+  Use physical pixels throughout. Round down to whole cells and clamp at one and the PTY
+  `u16` ceiling. Skip zero-sized resize and presentation while minimized. A failed frame
+  logs the error and retries on a later redraw; window/surface creation errors reach `main`.
+- `Theme` centralizes the original 15 px, 9×22 default, padding, default colors and palette.
+  Environment overrides avoid a config parser or a new file format. Font size is bounded
+  to 8–48 px and padding to 0–64. Choose the system monospace face with fallback. Fixed
+  3:5 width and 3:2 height relative to font size keep geometry deterministic; they can clip
+  unusually large bearings. No automatic DPI scaling or live reload. The first 16 colors
+  are tuned for dark backgrounds; the rest follow the xterm cube and grey ramp.
+- Shape each occupied cell independently with advanced shaping. This keeps marks with their
+  base and prevents ligatures or fallback widths displacing later columns. Cache alpha masks
+  by text, bold and italic, tint at paint time, and reset at 1,024 entries instead of maintaining
+  an LRU. Trade-offs: cold misses for diverse scripts, monochrome emoji, no cross-cell shaping.
+  Backgrounds include spaces; inverse precedes dimming. Draw decorations separately. Exotic
+  underline styles use straight lines; blinking text is static. Erasing retains background only.
+- Keep a CPU image and previous row references. Repaint only rows whose identity changed,
+  then copy the image to each acquired surface and overlay the cursor. This costs an extra
+  four bytes per pixel plus a full-frame copy, but works regardless of swapchain buffer age.
+  Cursor blink never reshapes text or invalidates cells. Same-content rewrites can still dirty
+  a row. Tests exercise row identity, grid rounding, colors and real headless glyph painting.

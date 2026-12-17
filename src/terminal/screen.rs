@@ -3,6 +3,24 @@ use smol_str::SmolStr;
 use std::{collections::VecDeque, ops::Range, rc::Rc};
 use unicode_width::UnicodeWidthChar;
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_motion_keeps_snapshots_but_edits_detach_only_the_changed_row() {
+        let mut screen = Screen::new(4, 2, 2);
+        let before = screen.rows.clone();
+        screen.move_to(1, 3);
+        assert!(Rc::ptr_eq(&before[1], &screen.rows[1]));
+        screen.print('a', true, false);
+        assert!(Rc::ptr_eq(&before[0], &screen.rows[0]));
+        assert!(!Rc::ptr_eq(&before[1], &screen.rows[1]));
+        assert_eq!(before[1].text(), "    ");
+        assert_eq!(screen.rows[1].text(), "   a");
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub text: SmolStr,

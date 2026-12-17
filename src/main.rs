@@ -1,14 +1,19 @@
 mod app;
 mod renderer;
 mod text;
+mod theme;
 mod window;
 
 use app::App;
 use winit::event_loop::EventLoop;
 
-fn main() {
-    let event_loop = EventLoop::new().unwrap();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let event_loop = EventLoop::new()?;
     let mut app = App::default();
 
-    event_loop.run_app(&mut app).unwrap();
+    event_loop.run_app(&mut app)?;
+    if let Some(error) = app.error {
+        return Err(error);
+    }
+    Ok(())
 }

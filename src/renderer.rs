@@ -1,83 +1,210 @@
-use softbuffer::{Context, Surface};
-use std::{num::NonZeroU32, sync::Arc};
-use winit::window::Window;
-
-use crate::text::{CELL_HEIGHT, CELL_WIDTH, TextRenderer};
-use rust_terminal::terminal::{Cursor, Terminal};
+use crate::{
+    text::TextRenderer,
+    theme::{Theme, resolve},
+};
+use nc_parser::{CursorStyle, UnderlineStyle};
+use rust_terminal::terminal::{Line, Terminal};
+use softbuffer::{Context, SoftBufferError, Surface};
+use std::{num::NonZeroU32, rc::Rc, sync::Arc};
+use winit::{dpi::PhysicalSize, window::Window};
 
 pub struct Renderer {
     surface: Surface<Arc<Window>, Arc<Window>>,
-    pub text: TextRenderer,
-    width: u32,
-    height: u32,
+    text: TextRenderer,
+    theme: Theme,
+    image: Vec<u32>,
+    last: Vec<Rc<Line>>,
+    size: PhysicalSize<u32>,
 }
 
 impl Renderer {
-    pub fn new(window: Arc<Window>) -> Self {
-        let context = Context::new(window.clone()).unwrap();
-        let surface = Surface::new(&context, window).unwrap();
-
-        Self {
-            surface,
-            width: 0,
-            height: 0,
-            text: TextRenderer::new(),
-        }
+    pub fn new(window: Arc<Window>, theme: Theme) -> Result<Self, SoftBufferError> {
+        let context = Context::new(window.clone())?;
+        Ok(Self {
+            surface: Surface::new(&context, window)?,
+            text: TextRenderer::new(theme),
+            theme,
+            image: Vec::new(),
+            last: Vec::new(),
+            size: PhysicalSize::new(0, 0),
+        })
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) {
-        if width == 0 || height == 0 {
-            return;
+    pub fn render(
+        &mut self,
+        terminal: &Terminal,
+        size: PhysicalSize<u32>,
+        blink: bool,
+    ) -> Result<(), SoftBufferError> {
+        let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+            return Ok(());
+        };
+        let (width, height) = (size.width as usize, size.height as usize);
+        if self.size != size {
+            self.surface.resize(w, h)?;
+            self.size = size;
+            self.image = vec![self.theme.bg; width * height];
+            self.last.clear();
         }
-
-        self.width = width;
-        self.height = height;
-
-        self.surface
-            .resize(
-                NonZeroU32::new(width).unwrap(),
-                NonZeroU32::new(height).unwrap(),
-            )
-            .unwrap();
-
-        self.text.resize(width as f32, height as f32);
-    }
-
-    pub fn render(&mut self, terminal: &Terminal, dirty: bool, blink: bool) {
-        if dirty {
-            let rows: Vec<_> = (0..terminal.size().1)
-                .filter_map(|r| terminal.line(r).map(|l| l.text()))
-                .collect();
-            self.text.set_text(&rows.join("\n"));
-        }
-
-        let mut frame = self.surface.buffer_mut().unwrap();
-
-        frame.fill(0x000000);
-
-        self.text.draw(&mut frame, self.width, self.height);
-        if blink && let Some(cursor) = terminal.cursor() {
-            Self::draw_cursor_underline(&mut frame, &cursor, self.width, self.height);
-        }
-
-        frame.present().unwrap();
-    }
-
-    fn draw_cursor_underline(frame: &mut [u32], cursor: &Cursor, width: u32, height: u32) {
-        const UNDERLINE_HEIGHT: usize = 2;
-
-        let start_x = cursor.column.saturating_mul(CELL_WIDTH);
-        let start_y = cursor
-            .row
-            .saturating_mul(CELL_HEIGHT)
-            .saturating_add(CELL_HEIGHT - UNDERLINE_HEIGHT);
-        let frame_width = width as usize;
-        let frame_height = height as usize;
-
-        for y in start_y..start_y.saturating_add(UNDERLINE_HEIGHT).min(frame_height) {
-            for x in start_x..start_x.saturating_add(CELL_WIDTH).min(frame_width) {
-                frame[y * frame_width + x] = 0xFFFFFF;
+        let mut canvas = Canvas {
+            pixels: &mut self.image,
+            width,
+            height,
+        };
+        for row in 0..terminal.size().1 {
+            let Some(line) = terminal.line(row) else {
+                continue;
+            };
+            if self
+                .last
+                .get(row)
+                .is_some_and(|prev| Rc::ptr_eq(prev, line))
+            {
+                continue;
+            }
+            canvas.line(&mut self.text, self.theme, row, line);
+            if row == self.last.len() {
+                self.last.push(line.clone());
+            } else {
+                self.last[row] = line.clone();
             }
         }
+        let mut frame = self.surface.buffer_mut()?;
+        frame.copy_from_slice(&self.image);
+        let mut canvas = Canvas {
+            pixels: &mut frame,
+            width,
+            height,
+        };
+        canvas.cursor(self.theme, terminal, blink);
+        frame.present()
+    }
+}
+
+struct Canvas<'a> {
+    pixels: &'a mut [u32],
+    width: usize,
+    height: usize,
+}
+
+impl Canvas<'_> {
+    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
+        if x >= self.width {
+            return;
+        }
+        for row in y..(y + h).min(self.height) {
+            let start = row * self.width + x;
+            self.pixels[start..start + w.min(self.width - x)].fill(color);
+        }
+    }
+
+    fn line(&mut self, text: &mut TextRenderer, t: Theme, row: usize, line: &Line) {
+        let y = t.padding + row * t.height;
+        for (col, cell) in line.cells.iter().enumerate() {
+            if cell.width == 0 {
+                continue;
+            }
+            let x = t.padding + col * t.width;
+            let w = t.width * cell.width;
+            let style = cell.style;
+            let mut fg = resolve(style.foreground, t.fg);
+            let mut bg = resolve(style.background, t.bg);
+            if style.inverse {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            if style.dim {
+                fg = blend(fg, bg, 150);
+            }
+            self.rect(x, y, w, t.height, bg);
+            if style.hidden {
+                continue;
+            }
+            if cell.text != " " {
+                for &(dx, dy, alpha) in text.mask(cell) {
+                    if dx < w && dy < t.height && x + dx < self.width && y + dy < self.height {
+                        let p = &mut self.pixels[(y + dy) * self.width + x + dx];
+                        *p = blend(fg, *p, alpha);
+                    }
+                }
+            }
+            if style.underline_style != UnderlineStyle::None {
+                let color = resolve(style.underline_color, fg);
+                self.rect(x, y + t.height - 3, w, 1, color);
+                if style.double_underline {
+                    self.rect(x, y + t.height - 1, w, 1, color);
+                }
+            }
+            if style.strikethrough {
+                self.rect(x, y + t.height / 2, w, 1, fg);
+            }
+            if style.overline {
+                self.rect(x, y, w, 1, fg);
+            }
+        }
+    }
+
+    fn cursor(&mut self, t: Theme, terminal: &Terminal, blink: bool) {
+        use CursorStyle::*;
+        let Some(cursor) = terminal.cursor() else {
+            return;
+        };
+        let style = terminal.cursor_style();
+        if !blink && !matches!(style, SteadyBar | SteadyBlock | SteadyUnderline) {
+            return;
+        }
+        let x = t.padding + cursor.column * t.width;
+        let y = t.padding + cursor.row * t.height;
+        match style {
+            SteadyBar | BlinkingBar => self.rect(x, y, 2, t.height, t.fg),
+            SteadyBlock | BlinkingBlock => {
+                for row in y..(y + t.height).min(self.height) {
+                    for col in x..(x + t.width).min(self.width) {
+                        self.pixels[row * self.width + col] ^= 0xffffff;
+                    }
+                }
+            }
+            _ => self.rect(x, y + t.height - 2, t.width, 2, t.fg),
+        }
+    }
+}
+
+fn blend(fg: u32, bg: u32, alpha: u8) -> u32 {
+    let a = u32::from(alpha);
+    let channel = |shift: u32| {
+        let f = (fg >> shift) & 255;
+        let b = (bg >> shift) & 255;
+        ((f * a + b * (255 - a)) / 255) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paints_styles_and_glyphs_without_a_window() {
+        let theme = Theme::new(15);
+        let mut terminal = Terminal::new(3, 1);
+        terminal.write_output(b"\x1b[48;2;1;2;3m A\x1b[7m ");
+        let mut pixels = vec![0; 40 * 32];
+        let mut canvas = Canvas {
+            pixels: &mut pixels,
+            width: 40,
+            height: 32,
+        };
+        canvas.line(
+            &mut TextRenderer::new(theme),
+            theme,
+            0,
+            terminal.line(0).unwrap(),
+        );
+        assert_eq!(pixels[6 * 40 + 6], 0x010203);
+        assert_eq!(pixels[6 * 40 + 24], theme.fg);
+        assert!((6..28).any(|y| {
+            pixels[y * 40 + 15..y * 40 + 24]
+                .iter()
+                .any(|&p| p != 0x010203)
+        }));
     }
 }
