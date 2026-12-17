@@ -6,11 +6,14 @@ use rust_terminal::terminal::Cell;
 use smol_str::SmolStr;
 use std::collections::HashMap;
 
+type MaskPixel = (usize, usize, u8);
+type GlyphKey = (SmolStr, bool, bool);
+
 pub struct TextRenderer {
     fonts: FontSystem,
     swash: SwashCache,
     buffer: Buffer,
-    masks: HashMap<(SmolStr, bool, bool), Vec<(usize, usize, u8)>>,
+    masks: HashMap<GlyphKey, Vec<MaskPixel>>,
 }
 
 impl TextRenderer {
@@ -30,7 +33,7 @@ impl TextRenderer {
         }
     }
 
-    pub fn mask(&mut self, cell: &Cell) -> &[(usize, usize, u8)] {
+    pub fn mask(&mut self, cell: &Cell) -> &[MaskPixel] {
         if self.masks.len() >= 1024 {
             self.masks.clear();
             self.swash = SwashCache::new();

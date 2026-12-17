@@ -6,6 +6,33 @@ fn text(t: &Terminal) -> Vec<String> {
 }
 
 #[test]
+fn reset_preserves_the_next_incomplete_sequence() {
+    let mut t = Terminal::new(6, 2);
+    t.write_output(b"dirty\x1b[?25l\x1bc\x1b[38;2;42;");
+    t.write_output(b"13;55mZ");
+    assert_eq!(text(&t), ["Z     ", "      "]);
+    assert_eq!(t.cursor().unwrap().column, 1);
+    assert_eq!(
+        t.line(0).unwrap().cells[0].style.foreground,
+        Some(Color::Rgb(42, 13, 55))
+    );
+}
+
+#[test]
+fn oversized_control_strings_are_discarded_and_history_is_bounded() {
+    let mut t = Terminal::new(5, 1);
+    t.write_output(b"\x1b]52;c;");
+    t.write_output(&[b'a'; 5000]);
+    t.write_output(b"\x07ok");
+    assert_eq!(text(&t), ["ok   "]);
+    for i in 0..2002 {
+        t.write_output(format!("\r\n{i:05}").as_bytes());
+    }
+    t.scroll_view(isize::MAX);
+    assert_eq!(text(&t), ["00001"]);
+}
+
+#[test]
 fn every_split_agrees_including_utf8_and_control_strings() {
     let stream = "ab\x1b[1;31m界e\u{301}\x1b[0m\x1b]0;ignore\x07\r\nxy\x1b[6n".as_bytes();
     let mut expected = Terminal::new(6, 2);

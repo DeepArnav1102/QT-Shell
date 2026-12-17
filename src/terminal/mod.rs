@@ -93,10 +93,12 @@ impl Terminal {
     /// Apply a PTY read, returning any protocol replies to send back to the PTY.
     pub fn write_output(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut replies = Vec::new();
-        for event in self.parser.feed(bytes) {
+        // Keep the stream parser alive even when RIS resets the screen in this read.
+        let mut parser = std::mem::take(&mut self.parser);
+        parser.feed_each(bytes, |event| {
             if let Event::Print(text) = event {
                 self.print_bytes(text);
-                continue;
+                return;
             }
             if !self.partial.is_empty() {
                 self.partial.clear();
@@ -108,7 +110,8 @@ impl Terminal {
                 Event::Csi(seq) => self.csi(seq.action(), &mut replies),
                 _ => {}
             }
-        }
+        });
+        self.parser = parser;
         replies
     }
 

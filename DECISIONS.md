@@ -125,3 +125,13 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   Pasting normalizes CRLF, strips controls except tabs/newlines (including embedded ESC),
   and uses `nc_parser::encode_paste` when the child enables mode 2004. Otherwise newline
   maps to Enter, so plain multiline pastes can execute commands immediately.
+
+## Stream edge cases found during review
+
+An initial implementation collected each read with `Parser::feed`, then applied events.
+Resetting the terminal (`ESC c`, RIS) replaced the parser too, losing a following incomplete
+sequence at the end of the same read. `feed_each` now dispatches immediately while the
+stream parser lives outside the resettable state. This also avoids a whole event vector per
+read. A regression stream splits RGB styling immediately after reset. The adversarial corpus
+also checks that an oversized OSC is discarded through its terminator and that scrolling
+past the history limit evicts the oldest row.
