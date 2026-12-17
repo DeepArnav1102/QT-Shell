@@ -5,7 +5,7 @@ use std::{
 
 use winit::{
     application::ApplicationHandler,
-    event::WindowEvent,
+    event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow},
     window::{Window, WindowId},
 };
@@ -32,10 +32,7 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         renderer.resize(size.width, size.height);
 
-        let mut screen = Screen::new(80, 24);
-        screen.write_string(0, 0, "Rust Terminal");
-        screen.write_string(1, 0, "The cell grid is now being rendered.");
-
+        let screen = Screen::new(80, 24);
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.screen = Some(screen);
@@ -84,9 +81,95 @@ impl ApplicationHandler for App {
                 }
             }
 
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state != ElementState::Pressed {
+                    return;
+                }
+
+                if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Backspace)
+                {
+                    if let (Some(screen), Some(cursor)) = (&mut self.screen, &mut self.cursor) {
+                        if cursor.column > 0 {
+                            cursor.column -= 1;
+                            screen.set(cursor.row, cursor.column, ' ');
+                        }
+
+                        cursor.visible = true;
+                        self.next_cursor_blink = Some(Instant::now() + Duration::from_millis(500));
+
+                        if let Some(window) = &self.window {
+                            window.request_redraw();
+                        }
+                    }
+                } else if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter)
+                {
+                    if let (Some(screen), Some(cursor)) = (&self.screen, &mut self.cursor) {
+                        if cursor.row < screen.height().saturating_sub(1) {
+                            cursor.row += 1;
+                            cursor.column = 0;
+                        }
+                        cursor.visible = true;
+                        self.next_cursor_blink = Some(Instant::now() + Duration::from_millis(500));
+
+                        if let Some(window) = &self.window {
+                            window.request_redraw();
+                        }
+                    }
+                } else if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::ArrowLeft)
+                {
+                    if let Some(cursor) = &mut self.cursor {
+                        if cursor.column > 0 {
+                            cursor.column -= 1;
+                            cursor.visible = true;
+                            self.next_cursor_blink =
+                                Some(Instant::now() + Duration::from_millis(500));
+
+                            if let Some(window) = &self.window {
+                                window.request_redraw();
+                            }
+                        }
+                    }
+                } else if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::ArrowRight)
+                {
+                    if let (Some(screen), Some(cursor)) = (&self.screen, &mut self.cursor) {
+                        if cursor.column < screen.width().saturating_sub(1) {
+                            cursor.column += 1;
+                            cursor.visible = true;
+                            self.next_cursor_blink =
+                                Some(Instant::now() + Duration::from_millis(500));
+
+                            if let Some(window) = &self.window {
+                                window.request_redraw();
+                            }
+                        }
+                    }
+                } else if let Some(text) = event.text {
+                    if let Some(character) = text.chars().next() {
+                        if let (Some(screen), Some(cursor)) = (&mut self.screen, &mut self.cursor) {
+                            if cursor.row < screen.height() && cursor.column < screen.width() {
+                                screen.set(cursor.row, cursor.column, character);
+                                if cursor.column < screen.width().saturating_sub(1) {
+                                    cursor.column += 1;
+                                }
+                            }
+                            cursor.visible = true;
+                            self.next_cursor_blink =
+                                Some(Instant::now() + Duration::from_millis(500));
+
+                            if let Some(window) = &self.window {
+                                window.request_redraw();
+                            }
+                        }
+                    }
+                }
+            }
             WindowEvent::RedrawRequested => {
                 if let (Some(renderer), Some(screen), Some(cursor)) =
-                    (&mut self.renderer, &self.screen, &self.cursor)
+                    (&mut self.renderer, &mut self.screen, &self.cursor)
                 {
                     renderer.render(screen, cursor);
                 }

@@ -4,7 +4,7 @@ use winit::window::Window;
 
 use crate::{
     terminal::{Cursor, Screen},
-    text::TextRenderer,
+    text::{CELL_HEIGHT, CELL_WIDTH, TextRenderer},
 };
 
 pub struct Renderer {
@@ -45,12 +45,15 @@ impl Renderer {
         self.text.resize(width as f32, height as f32);
     }
 
-    pub fn render(&mut self, screen: &Screen, cursor: &Cursor) {
+    pub fn render(&mut self, screen: &mut Screen, cursor: &Cursor) {
+        if screen.is_dirty() {
+            self.text.set_text(&screen.as_text());
+            screen.clear_dirty();
+        }
+
         let mut frame = self.surface.buffer_mut().unwrap();
 
         frame.fill(0x000000);
-
-        self.text.set_text(&screen.as_text());
 
         self.text.draw(&mut frame, self.width, self.height);
         Self::draw_cursor_underline(&mut frame, cursor, self.width, self.height);
@@ -59,8 +62,6 @@ impl Renderer {
     }
 
     fn draw_cursor_underline(frame: &mut [u32], cursor: &Cursor, width: u32, height: u32) {
-        const CELL_WIDTH: usize = 12;
-        const CELL_HEIGHT: usize = 28;
         const UNDERLINE_HEIGHT: usize = 2;
 
         if !cursor.visible {

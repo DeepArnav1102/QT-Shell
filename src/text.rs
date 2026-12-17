@@ -1,4 +1,8 @@
-use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, SwashCache};
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache};
+
+pub const CELL_WIDTH: usize = 9;
+pub const CELL_HEIGHT: usize = 22;
+const FONT_SIZE: f32 = 15.0;
 
 pub struct TextRenderer {
     font_system: FontSystem,
@@ -9,8 +13,9 @@ pub struct TextRenderer {
 impl TextRenderer {
     pub fn new() -> Self {
         let mut font_system = FontSystem::new();
-        let metrics = Metrics::new(20.0, 28.0);
-        let buffer = Buffer::new(&mut font_system, metrics);
+        let metrics = Metrics::new(FONT_SIZE, CELL_HEIGHT as f32);
+        let mut buffer = Buffer::new(&mut font_system, metrics);
+        buffer.set_monospace_width(Some(CELL_WIDTH as f32));
 
         Self {
             font_system,
@@ -28,7 +33,12 @@ impl TextRenderer {
     pub fn set_text(&mut self, text: &str) {
         let mut buffer = self.buffer.borrow_with(&mut self.font_system);
 
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.set_text(
+            text,
+            &Attrs::new().family(Family::Monospace),
+            Shaping::Basic,
+            None,
+        );
     }
 
     pub fn draw(&mut self, framebuffer: &mut [u32], width: u32, height: u32) {

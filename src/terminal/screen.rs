@@ -4,6 +4,7 @@ pub struct Screen {
     width: usize,
     height: usize,
     cells: Vec<Cell>,
+    dirty: bool,
 }
 
 impl Screen {
@@ -12,6 +13,7 @@ impl Screen {
             width,
             height,
             cells: vec![Cell::default(); width * height],
+            dirty: true,
         }
     }
 
@@ -25,22 +27,37 @@ impl Screen {
         Some(&mut self.cells[index])
     }
 
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
     pub fn set(&mut self, row: usize, column: usize, character: char) {
-        if let Some(cell) = self.get_mut(row, column) {
-            cell.character = character;
+        let changed = if let Some(cell) = self.get_mut(row, column) {
+            if cell.character == character {
+                false
+            } else {
+                cell.character = character;
+                true
+            }
+        } else {
+            false
+        };
+
+        if changed {
+            self.dirty = true;
         }
     }
 
-    pub fn write_string(&mut self, row: usize, column: usize, text: &str) {
-        for (offset, character) in text.chars().enumerate() {
-            let current_column = column + offset;
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
 
-            if current_column >= self.width {
-                break;
-            }
-
-            self.set(row, current_column, character);
-        }
+    pub fn clear_dirty(&mut self) {
+        self.dirty = false;
     }
 
     pub fn row_as_string(&self, row: usize) -> String {
