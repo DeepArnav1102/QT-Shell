@@ -1,6 +1,7 @@
 mod app;
 mod input;
 mod renderer;
+mod selection;
 mod session;
 mod text;
 mod theme;

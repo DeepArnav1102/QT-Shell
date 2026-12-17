@@ -1,6 +1,16 @@
 use nc_parser::{KeyCode as Code, Modifiers, encode_key};
 use winit::keyboard::{Key, ModifiersState, NamedKey as Named};
 
+pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let mut clean = text.replace("\r\n", "\n").replace('\r', "\n");
+    clean.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
+    if bracketed {
+        nc_parser::encode_paste(&clean)
+    } else {
+        clean.replace('\n', "\r").into_bytes()
+    }
+}
+
 pub fn encode(key: &Key, text: Option<&str>, state: ModifiersState, application: bool) -> Vec<u8> {
     let mods = Modifiers {
         ctrl: state.control_key(),
@@ -74,6 +84,14 @@ pub fn encode(key: &Key, text: Option<&str>, state: ModifiersState, application:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn paste_normalizes_line_endings_and_cannot_close_its_own_wrapper() {
+        assert_eq!(paste("a\r\nb\n", false), b"a\rb\r");
+        assert_eq!(
+            paste("a\r\n\x1b[201~\x03", true),
+            b"\x1b[200~a\n[201~\x1b[201~"
+        );
+    }
     #[test]
     fn sends_whole_text_controls_and_application_keys() {
         let none = ModifiersState::empty();

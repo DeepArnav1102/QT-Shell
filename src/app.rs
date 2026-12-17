@@ -1,6 +1,7 @@
 use crate::{
     input,
     renderer::Renderer,
+    selection::Selection,
     session::{self, Input, Session, pty_size},
     theme::Theme,
     window::create_window,
@@ -13,9 +14,9 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::{ElementState, Ime, WindowEvent},
+    event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
-    keyboard::ModifiersState,
+    keyboard::{Key, ModifiersState, NamedKey},
     window::{Window, WindowId},
 };
 
@@ -47,6 +48,9 @@ struct View {
     next_blink: Instant,
     session: Session,
     modifiers: ModifiersState,
+    selection: Selection,
+    clipboard: Option<arboard::Clipboard>,
+    wheel: f64,
 }
 
 impl View {
@@ -79,6 +83,9 @@ impl View {
             next_blink: Instant::now() + BLINK,
             session,
             modifiers: ModifiersState::empty(),
+            selection: Selection::default(),
+            clipboard: None,
+            wheel: 0.0,
         })
     }
 
@@ -87,10 +94,63 @@ impl View {
             return;
         }
         self.session.send(Input::Bytes(bytes));
+        self.selection.clear();
         self.terminal.scroll_view(isize::MIN);
         self.blink = true;
         self.next_blink = Instant::now() + BLINK;
         self.window.request_redraw();
+    }
+
+    fn scroll(&mut self, distance: isize) {
+        self.selection.clear();
+        self.terminal.scroll_view(distance);
+        self.window.request_redraw();
+    }
+
+    fn clipboard(&mut self, paste: bool) -> Result<(), arboard::Error> {
+        if self.clipboard.is_none() {
+            self.clipboard = Some(arboard::Clipboard::new()?);
+        }
+        if let Some(clipboard) = &mut self.clipboard {
+            if paste {
+                let text = clipboard.get_text()?;
+                self.send(input::paste(&text, self.terminal.bracketed_paste()));
+            } else {
+                let text = self.selection.text(&self.terminal);
+                if !text.is_empty() {
+                    clipboard.set_text(text)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn key(&mut self, key: &Key, text: Option<&str>) {
+        if self.modifiers == (ModifiersState::CONTROL | ModifiersState::SHIFT)
+            && let Key::Character(c) = key
+            && (c.eq_ignore_ascii_case("c") || c.eq_ignore_ascii_case("v"))
+        {
+            if let Err(e) = self.clipboard(c.eq_ignore_ascii_case("v")) {
+                eprintln!("Clipboard unavailable: {e}");
+            }
+            return;
+        }
+        if self.modifiers == ModifiersState::SHIFT && !self.terminal.alternate() {
+            let page = (self.terminal.size().1 as isize - 1).max(1);
+            match key {
+                Key::Named(NamedKey::PageUp) => return self.scroll(page),
+                Key::Named(NamedKey::PageDown) => return self.scroll(-page),
+                Key::Named(NamedKey::Home) => return self.scroll(isize::MAX),
+                Key::Named(NamedKey::End) => return self.scroll(isize::MIN),
+                _ => {}
+            }
+        }
+        self.send(input::encode(
+            key,
+            text,
+            self.modifiers,
+            self.terminal.application_cursor(),
+        ));
     }
 }
 
@@ -113,7 +173,19 @@ impl ApplicationHandler for App {
         if let Ok(event) = view.session.output.try_recv() {
             match event {
                 Ok(bytes) => {
+                    let selected: Vec<_> = view
+                        .selection
+                        .ranges(&view.terminal)
+                        .filter_map(|(r, _)| Some((r, view.terminal.line(r)?.clone())))
+                        .collect();
                     let replies = view.terminal.write_output(&bytes);
+                    if selected.iter().any(|(r, old)| {
+                        view.terminal
+                            .line(*r)
+                            .is_none_or(|line| !std::rc::Rc::ptr_eq(old, line))
+                    }) {
+                        view.selection.clear();
+                    }
                     if !replies.is_empty() {
                         view.session.send(Input::Bytes(replies));
                     }
@@ -164,6 +236,7 @@ impl ApplicationHandler for App {
                 }
                 let (columns, rows) = view.theme.grid(size);
                 if view.terminal.size() != (columns, rows) {
+                    view.selection.clear();
                     view.terminal.resize(columns, rows);
                     view.session.send(Input::Resize(pty_size(
                         columns,
@@ -175,22 +248,48 @@ impl ApplicationHandler for App {
                 view.window.request_redraw();
             }
             WindowEvent::ModifiersChanged(mods) => view.modifiers = mods.state(),
-            WindowEvent::Focused(false) => view.modifiers = ModifiersState::empty(),
+            WindowEvent::Focused(false) => {
+                view.modifiers = ModifiersState::empty();
+                view.selection.mouse(false);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                view.selection.motion(position, view.theme, &view.terminal);
+                if view.selection.dragging {
+                    view.window.request_redraw();
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                view.selection.mouse(state == ElementState::Pressed);
+                view.window.request_redraw();
+            }
+            WindowEvent::MouseWheel { delta, .. } if !view.terminal.alternate() => {
+                view.wheel += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y) * 3.0,
+                    MouseScrollDelta::PixelDelta(pos) => pos.y / view.theme.height as f64,
+                };
+                let distance = view.wheel.trunc() as isize;
+                if distance != 0 {
+                    view.wheel -= distance as f64;
+                    view.scroll(distance);
+                }
+            }
             WindowEvent::Ime(Ime::Commit(text)) => view.send(text.into_bytes()),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,
                 ..
             } if event.state == ElementState::Pressed => {
-                view.send(input::encode(
-                    &event.logical_key,
-                    event.text.as_deref(),
-                    view.modifiers,
-                    view.terminal.application_cursor(),
-                ));
+                view.key(&event.logical_key, event.text.as_deref());
             }
             WindowEvent::RedrawRequested => {
-                if let Err(e) = view.renderer.render(&view.terminal, view.size, view.blink) {
+                if let Err(e) =
+                    view.renderer
+                        .render(&view.terminal, view.size, view.blink, &view.selection)
+                {
                     eprintln!("Could not present terminal frame: {e}");
                 }
             }

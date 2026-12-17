@@ -1,4 +1,5 @@
 use crate::{
+    selection::Selection,
     text::TextRenderer,
     theme::{Theme, resolve},
 };
@@ -35,6 +36,7 @@ impl Renderer {
         terminal: &Terminal,
         size: PhysicalSize<u32>,
         blink: bool,
+        selection: &Selection,
     ) -> Result<(), SoftBufferError> {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
@@ -76,7 +78,16 @@ impl Renderer {
             width,
             height,
         };
-        canvas.cursor(self.theme, terminal, blink);
+        let t = self.theme;
+        for (row, range) in selection.ranges(terminal) {
+            canvas.invert(
+                t.padding + range.start * t.width,
+                t.padding + row * t.height,
+                range.len() * t.width,
+                t.height,
+            );
+        }
+        canvas.cursor(t, terminal, blink);
         frame.present()
     }
 }
@@ -88,6 +99,14 @@ struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
+    fn invert(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        for row in y..(y + h).min(self.height) {
+            for col in x..(x + w).min(self.width) {
+                self.pixels[row * self.width + col] ^= 0xffffff;
+            }
+        }
+    }
+
     fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
         if x >= self.width {
             return;
@@ -156,13 +175,7 @@ impl Canvas<'_> {
         let y = t.padding + cursor.row * t.height;
         match style {
             SteadyBar | BlinkingBar => self.rect(x, y, 2, t.height, t.fg),
-            SteadyBlock | BlinkingBlock => {
-                for row in y..(y + t.height).min(self.height) {
-                    for col in x..(x + t.width).min(self.width) {
-                        self.pixels[row * self.width + col] ^= 0xffffff;
-                    }
-                }
-            }
+            SteadyBlock | BlinkingBlock => self.invert(x, y, t.width, t.height),
             _ => self.rect(x, y + t.height - 2, t.width, 2, t.fg),
         }
     }

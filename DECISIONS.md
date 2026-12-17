@@ -106,3 +106,22 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   UTF-8 commits and multi-character events survive. IME commits are sent, preedit is not drawn.
   Synthetic presses are ignored; OS key repeats work. Cursor blink is independent of DEC
   visibility and resets on local input. Application keypad and extended key protocols are absent.
+
+## Scrollback, selection and clipboard
+
+- Reserve Shift+PageUp/PageDown (one row overlap) and Shift+Home/End on the main screen.
+  Wheel notches move three rows; accumulate fractional trackpad motion. Hide the cursor
+  in history and return to live output on input. The alternate screen has no history and
+  receives paging keys. Mouse reporting to applications is outside this release.
+- A drag selects an inclusive linear range in the visible viewport, in either direction.
+  Invert the selected pixels after composition. Expand partial wide cells, omit continuation
+  text, join soft wraps, and trim trailing space padding on hard breaks. Real trailing spaces
+  there are indistinguishable from padding. Clear on grid changes, local input, scrolling or
+  replacement of selected rows. No cross-viewport autoscroll or rectangular selection.
+- Ctrl+Shift+C/V leaves Ctrl+C available to terminal programs. Keep a lazily opened `arboard`
+  instance alive for clipboard ownership; enable Wayland data-control and disable image codecs.
+  Clipboard calls are synchronous and can briefly wait on another application. Compositors
+  lacking data-control may require XWayland. Failure logs to stderr without ending the shell.
+  Pasting normalizes CRLF, strips controls except tabs/newlines (including embedded ESC),
+  and uses `nc_parser::encode_paste` when the child enables mode 2004. Otherwise newline
+  maps to Enter, so plain multiline pastes can execute commands immediately.
