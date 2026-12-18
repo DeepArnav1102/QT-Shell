@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="QT-shell showing a split terminal layout" width="900">
+  <img src="docs/screenshot.png" alt="QT-shell startup screen with an orange block-letter logo above the shell prompt" width="732">
 </p>
 
 ## Highlights
@@ -37,8 +37,8 @@
   all applied across every tab and pane.
 - **Small native stack.** Rust, `winit`, `softbuffer`, `cosmic-text` and `nc-parser`.
   CPU rendering means no GPU or graphics toolkit requirement.
-- **Instant identity.** A solid orange, italic **QT-shell** wordmark greets you above the
-  first shell prompt.
+- **Startup banner.** The first shell opens with an upright, orange-gradient **QT-shell**
+  wordmark. Narrow windows show a compact version, and `-e` opens without a banner.
 
 ## Requirements
 

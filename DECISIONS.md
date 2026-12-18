@@ -87,8 +87,8 @@ pre-existing keyboard, text and dirty-state work from the new features. No remot
   shell prompt before alternate-screen entry.
 - Feed the launch banner straight into the first pane's terminal state before the event
   loop can consume shell output, so it appears above the first prompt without entering the
-  PTY input stream. It uses SGR bold, italic and 24-bit orange, and is skipped for `-e`
-  launches and panes too narrow for the wordmark.
+  PTY input stream. Upright block letters use a 24-bit orange gradient. At 24–67 columns
+  the banner switches to a single line. Smaller windows and `-e` launches skip it.
 - DEC synchronized updates (mode 2026) defer presentation while the child is sending a
   frame across multiple PTY reads. Keep answering queries and resume painting after
   150 ms if the closing marker is missing.

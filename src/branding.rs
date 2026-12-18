@@ -1,19 +1,22 @@
 use std::fmt::Write;
 
-// Solid block wordmark. Each row is indented a little more than the one above
-// it, which gives the mark its italic slant even in fonts without an oblique face.
-const ART: [&str; 7] = [
-    "       █████  ███████          █████  ██   ██ ███████ ██      ██",
-    "     ██   ██   ███           ██   ██ ██   ██ ██      ██      ██",
-    "    ██   ██   ███   ███████ ██      ██   ██ ██      ██      ██",
-    "   ██   ██   ███   ███████  █████  ███████ ██████  ██      ██",
-    "  ██   ██   ███                ██ ██   ██ ██      ██      ██",
-    "  █████    ███           ██   ██ ██   ██ ██      ██      ██",
-    "     ██    ███            █████  ██   ██ ███████ ███████ ███████",
+// Half blocks round the corners without relying on the installed font.
+const ART: [&str; 5] = [
+    "▄██████▄  ████████       ▄██████▄  ██    ██  ███████  ██      ██",
+    "██    ██     ██          ██    ▀▀  ██    ██  ██       ██      ██",
+    "██    ██     ██   █████  ▀██████▄  ████████  ██████   ██      ██",
+    "██  ▀███     ██          ▄▄    ██  ██    ██  ██       ██      ██",
+    "▀█████▀██    ██          ▀██████▀  ██    ██  ███████  ██████  ██████",
 ];
-const ART_WIDTH: usize = 64;
-const ORANGE: &str = "\x1b[1;3;38;2;255;138;0m";
-const AMBER: &str = "\x1b[3;38;2;255;178;102m";
+const ROW_COLORS: [&str; ART.len()] = [
+    "\x1b[38;2;255;178;71m",
+    "\x1b[38;2;255;156;43m",
+    "\x1b[38;2;255;134;19m",
+    "\x1b[38;2;255;112;8m",
+    "\x1b[38;2;255;90;0m",
+];
+const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+const AMBER: &str = "\x1b[38;2;255;178;102m";
 const RESET: &str = "\x1b[0m";
 
 /// The launch banner for the first shell. Returns no bytes for panes too narrow
@@ -23,20 +26,19 @@ pub fn banner(columns: usize) -> Vec<u8> {
         return Vec::new();
     }
     let mut out = String::from("\r\n");
-    if columns >= ART_WIDTH + 4 {
-        let margin = " ".repeat((columns - ART_WIDTH) / 2);
-        for line in ART {
-            let _ = writeln!(out, "{margin}{ORANGE}{line}{RESET}\r");
+    let width = ART.iter().map(|line| line.chars().count()).max().unwrap();
+    if columns >= width {
+        let margin = " ".repeat((columns - width) / 2);
+        for (line, color) in ART.iter().zip(ROW_COLORS) {
+            let _ = writeln!(out, "{margin}{color}{line}\r");
         }
-        let tagline = format!("native terminal emulator · v{}", env!("CARGO_PKG_VERSION"));
-        let pad = " ".repeat(ART_WIDTH.saturating_sub(tagline.chars().count()) / 2);
-        let _ = writeln!(out, "{margin}{pad}{AMBER}{tagline}{RESET}\r");
+        let tagline = format!("────  NATIVE TERMINAL  ·  {VERSION}  ────");
+        let _ = writeln!(out, "{AMBER}{tagline:^columns$}{RESET}\r");
     } else {
-        let _ = writeln!(out, "  {ORANGE}QT-shell{RESET}\r");
         let _ = writeln!(
             out,
-            "  {AMBER}native terminal emulator · v{}{RESET}\r",
-            env!("CARGO_PKG_VERSION")
+            "  {}QT-shell  {AMBER}{VERSION}{RESET}\r",
+            ROW_COLORS[2]
         );
     }
     out.push_str("\r\n");
@@ -46,23 +48,28 @@ pub fn banner(columns: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qt_shell::terminal::Terminal;
 
     #[test]
-    fn banner_fits_the_requested_width_and_always_resets() {
-        let wide = String::from_utf8(banner(80)).unwrap();
-        assert!(wide.contains("QT-shell") || wide.contains("█████"));
-        assert!(wide.contains(ORANGE));
-        assert!(wide.ends_with(&format!("{RESET}\r\n\r\n")));
-        assert!(wide.lines().all(|line| {
-            let plain = line
-                .replace(ORANGE, "")
-                .replace(AMBER, "")
-                .replace(RESET, "")
-                .replace('\r', "");
-            plain.chars().count() <= 80
-        }));
-        let narrow = String::from_utf8(banner(40)).unwrap();
-        assert!(narrow.contains("QT-shell"));
+    fn banner_is_upright_and_leaves_a_clean_prompt() {
+        for columns in [24, 40, 67, 68, 80] {
+            let mut terminal = Terminal::new(columns, 24);
+            terminal.write_output(&banner(columns));
+            let cursor = terminal.cursor().unwrap();
+            let first = terminal.line(1).unwrap().text();
+            assert!(first.contains(if columns >= 68 {
+                "████"
+            } else {
+                "QT-shell"
+            }));
+            for row in 0..cursor.row {
+                let line = terminal.line(row).unwrap();
+                assert!(!line.wrapped);
+                assert!(line.cells.iter().all(|cell| !cell.style.italic));
+            }
+            assert_eq!(cursor.column, 0);
+            assert_eq!(cursor.style, Default::default());
+        }
         assert!(banner(20).is_empty());
     }
 }
