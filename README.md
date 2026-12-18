@@ -7,9 +7,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DeepArnav1102/rust-terminal/actions/workflows/ci.yml">
-    <img src="https://github.com/DeepArnav1102/rust-terminal/actions/workflows/ci.yml/badge.svg" alt="CI status">
-  </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-orange.svg" alt="MIT license">
   </a>
@@ -188,9 +185,6 @@ replies through a real PTY and exits:
 ```sh
 cargo run --locked -- -e python3 tests/pty_smoke.py
 ```
-
-CI runs the same checks on Ubuntu, validates the desktop entry, builds a release archive
-and exercises the packaged binary under Xvfb.
 
 ## Compatibility
 
